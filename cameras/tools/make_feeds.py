@@ -27,18 +27,22 @@ VIDEO = os.path.join(ROOT, 'assets', 'video')
 BUILD = os.path.join(ROOT, 'build')
 
 # The cameras, in order. `light`: how bright the middle of the room comes out (0..1); `band`:
-# where the strip the camera sees sits, top to bottom (0..1, its middle); `sweep`: how much
-# wider than the screen it is (how far the camera turns); `gain`, all of it down (the bathroom's
-# white tile, under its light, is much too bright).
+# where the strip the camera sees sits, top to bottom (0..1, its middle); `view`: how much of the
+# room's height it takes in (the more, the further out); `sweep`: how much wider than the screen
+# it is (how far the camera turns); `gain`, all of it down (the bathroom's white tile, under its
+# light, is much too bright). Where a room isn't wide enough for that, its edges carry on out,
+# blurred, into the dark at the sides, as a wide lens's do; but never more than COVER of the
+# picture is that.
 CAMS = [
-    dict(id='bedroom', name='BEDROOM', light=0.14, band=0.47, sweep=1.3),
-    dict(id='bathroom', name='BATHROOM', light=0.1, gain=0.6, band=0.52, sweep=1.22),
-    dict(id='back_room', name='BACK ROOM', light=0.13, band=0.36, sweep=1.12),
-    dict(id='stairs', name='STAIRS', light=0.13, band=0.4, sweep=1.12),
-    dict(id='living_room', name='LIVING ROOM', light=0.11, gain=0.85, band=0.5, sweep=1.25),
-    dict(id='kitchen', name='KITCHEN', light=0.13, gain=0.85, band=0.46, sweep=1.25),
-    dict(id='back_door', name='BACK DOOR', light=0.12, band=0.4, sweep=1.3),
+    dict(id='bedroom', name='BEDROOM', light=0.14, band=0.5, view=0.9, sweep=1.15),
+    dict(id='bathroom', name='BATHROOM', light=0.1, gain=0.6, band=0.52, view=0.85, sweep=1.12),
+    dict(id='back_room', name='BACK ROOM', light=0.13, band=0.4, view=0.8, sweep=1.1),
+    dict(id='stairs', name='STAIRS', light=0.13, band=0.42, view=0.8, sweep=1.1),
+    dict(id='living_room', name='LIVING ROOM', light=0.11, gain=0.85, band=0.5, view=0.85, sweep=1.12),
+    dict(id='kitchen', name='KITCHEN', light=0.13, gain=0.85, band=0.5, view=0.85, sweep=1.12),
+    dict(id='back_door', name='BACK DOOR', light=0.12, band=0.45, view=0.85, sweep=1.15),
 ]
+COVER = 0.3  # (the most of its width the blurred edges may take)
 OUT_H = 1080
 
 
@@ -115,12 +119,37 @@ def grade(rgb, cam):
 
 
 def band(img, cam):
-    """The strip the camera sees, 1080 high, `sweep` times as wide as the screen's 16:9."""
+    """The strip the camera sees, `view` of the room's height, brought to 1080 high and `sweep`
+    times as wide as the screen's 16:9: the room in the middle, and where it's too narrow for
+    that, its own edges carried on out either side, blurred more and more and going dark."""
     H, W = img.shape[:2]
-    bh = min(H, int(W / (16 / 9 * cam['sweep'])))
+    need = 16 / 9 * cam['sweep']  # (width to height)
+    bh = int(min(cam['view'] * H, W / (need * (1 - COVER))))
     y = int(np.clip(cam['band'] * H - bh / 2, 0, H - bh))
-    cut = Image.fromarray(img[y:y + bh])
-    return cut.resize((round(cut.width * OUT_H / bh), OUT_H), Image.LANCZOS)
+    cut = img[y:y + bh].astype(np.float32)
+    want = int(round(bh * need))
+    pad = max(0, (want - W) // 2)
+    if pad:
+        out = np.zeros((bh, W + pad * 2, 3), np.float32)
+        out[:, pad:pad + W] = cut
+        for side in (0, 1):
+            edge = cut[:, :160] if side == 0 else cut[:, -160:]
+            ext = cv2.resize(edge[:, ::-1], (pad, bh), interpolation=cv2.INTER_LINEAR)  # (the edge, mirrored, stretched)
+            ext = cv2.GaussianBlur(ext, (0, 0), 28)
+            t = np.linspace(0, 1, pad, dtype=np.float32)  # (0 at the room's edge, 1 at the screen's)
+            ext = ext * (1 - 0.85 * t ** 0.8)[None, :, None]
+            if side == 0:
+                out[:, :pad] = ext[:, ::-1]
+            else:
+                out[:, pad + W:] = ext
+        # the seams, softened
+        blur = cv2.GaussianBlur(out, (0, 0), 10)
+        for x in (pad, pad + W):
+            m = np.clip(1 - np.abs(np.arange(out.shape[1]) - x) / 40, 0, 1)[None, :, None]
+            out = out * (1 - m) + blur * m
+        cut = out
+    im = Image.fromarray(np.clip(cut, 0, 255).astype(np.uint8))
+    return im.resize((round(im.width * OUT_H / bh), OUT_H), Image.LANCZOS)
 
 
 def data_url(im):
@@ -133,7 +162,15 @@ if __name__ == '__main__':
     os.makedirs(BUILD, exist_ok=True)
     feeds = []
     for cam in CAMS:
-        still = band(grade(mosaic(frames(cam)), cam), cam)
+        # (the still of each room, kept in build/ till its video changes: it takes a while)
+        kept = os.path.join(BUILD, cam['id'] + '_room.png')
+        video = os.path.join(VIDEO, cam['id'] + '.mp4')
+        if os.path.exists(kept) and os.path.getmtime(kept) > os.path.getmtime(video):
+            room = np.asarray(Image.open(kept))
+        else:
+            room = mosaic(frames(cam))
+            Image.fromarray(room).save(kept)
+        still = band(grade(room, cam), cam)
         still.save(os.path.join(BUILD, cam['id'] + '.jpg'), quality=90)
         feeds.append({'id': cam['id'], 'name': cam['name'], 'w': still.width, 'h': still.height, 'src': data_url(still)})
         print(f"{cam['name']:12} {still.width}x{still.height}")

@@ -3,9 +3,9 @@
 :root {
   color-scheme: dark;
   --u: min(calc(100vw / 1920), calc(100vh / 1080));
-  --ink: #d9e3dc;
-  --dim: rgba(217, 227, 220, 0.55);
-  --faint: rgba(217, 227, 220, 0.22);
+  --ink: rgba(217, 227, 220, 0.5);
+  --dim: rgba(217, 227, 220, 0.3);
+  --faint: rgba(217, 227, 220, 0.12);
   --red: #e2483d;
   --amber: #e9b44c;
   --bg: #000;
@@ -62,7 +62,7 @@ body {
   position: absolute;
   inset: 0;
   pointer-events: none;
-  text-shadow: 0 0 calc(6 * var(--u)) rgba(0, 0, 0, 0.9);
+  text-shadow: 0 0 calc(6 * var(--u)) rgba(0, 0, 0, 0.6);
 }
 #hud button {
   pointer-events: auto;
@@ -103,16 +103,16 @@ body {
   display: flex;
   align-items: center;
   gap: calc(12 * var(--u));
-  font-size: calc(26 * var(--u));
+  font-size: calc(20 * var(--u));
   letter-spacing: calc(4 * var(--u));
-  color: var(--ink);
+  color: var(--dim);
 }
 .rec .dot {
-  width: calc(16 * var(--u));
-  height: calc(16 * var(--u));
+  width: calc(12 * var(--u));
+  height: calc(12 * var(--u));
   border-radius: 50%;
   background: var(--red);
-  box-shadow: 0 0 calc(10 * var(--u)) rgba(226, 72, 61, 0.8);
+  opacity: 0.6;
   animation: blink 1.2s steps(1) infinite;
 }
 @keyframes blink {
@@ -128,11 +128,11 @@ body {
 }
 .cam b {
   font-weight: 400;
-  font-size: calc(56 * var(--u));
+  font-size: calc(40 * var(--u));
   letter-spacing: calc(3 * var(--u));
 }
 .cam span {
-  font-size: calc(34 * var(--u));
+  font-size: calc(24 * var(--u));
   letter-spacing: calc(6 * var(--u));
   color: var(--dim);
 }
@@ -144,11 +144,11 @@ body {
   text-align: right;
 }
 .time {
-  font-size: calc(44 * var(--u));
+  font-size: calc(32 * var(--u));
   letter-spacing: calc(3 * var(--u));
 }
 .date {
-  font-size: calc(24 * var(--u));
+  font-size: calc(18 * var(--u));
   letter-spacing: calc(5 * var(--u));
   color: var(--dim);
   margin-top: calc(4 * var(--u));
@@ -168,8 +168,14 @@ body {
   border: calc(1 * var(--u)) solid var(--faint);
   padding: calc(6 * var(--u)) calc(12 * var(--u));
   cursor: pointer;
-  opacity: 0.55;
-  transition: opacity 0.2s;
+  opacity: 0.5;
+  transition: opacity 0.6s;
+}
+#cams.idle .tools button {
+  opacity: 0;
+}
+#cams.idle {
+  cursor: none;
 }
 .tools button:hover,
 .tools button:focus-visible {
@@ -197,8 +203,8 @@ body {
   border: 0;
   padding: 0;
   cursor: pointer;
-  color: var(--ink);
-  opacity: 0.16;
+  color: #d9e3dc;
+  opacity: 0.07;
   transition: opacity 0.25s;
   -webkit-tap-highlight-color: transparent;
 }
@@ -228,7 +234,7 @@ body {
 }
 .arrow:hover,
 .arrow:focus-visible {
-  opacity: 0.7;
+  opacity: 0.4;
   outline: none;
 }
 .arrow:hover span,
@@ -236,7 +242,7 @@ body {
   opacity: 1;
 }
 .arrow.pressed {
-  opacity: 0.95;
+  opacity: 0.6;
 }
 
 #bottom {
@@ -247,7 +253,7 @@ body {
   display: flex;
   align-items: flex-end;
   justify-content: space-between;
-  font-size: calc(20 * var(--u));
+  font-size: calc(16 * var(--u));
   letter-spacing: calc(4 * var(--u));
   color: var(--dim);
 }
@@ -266,8 +272,7 @@ body {
   width: calc(26 * var(--u));
   height: calc(14 * var(--u));
   margin-left: calc(-13 * var(--u));
-  background: var(--ink);
-  opacity: 0.8;
+  background: var(--dim);
 }
 .strip {
   display: flex;
@@ -282,7 +287,7 @@ body {
   transition: background 0.2s, height 0.2s;
 }
 .strip i.on {
-  background: var(--ink);
+  background: var(--dim);
   height: calc(10 * var(--u));
 }
 .signal {
@@ -299,8 +304,7 @@ body {
 }
 .bars i {
   width: calc(6 * var(--u));
-  background: var(--ink);
-  opacity: 0.75;
+  background: var(--dim);
 }
 .bars i:nth-child(1) {
   height: calc(8 * var(--u));

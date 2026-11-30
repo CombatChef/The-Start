@@ -345,6 +345,16 @@
     S.motorOsc.frequency.setTargetAtTime(on ? 150 : 120, t, 0.3);
   };
 
+  // (the buttons, and the pointer, keep out of the way till the mouse moves)
+  let idleT = 0;
+  function awake() {
+    $('#cams').classList.remove('idle');
+    clearTimeout(idleT);
+    idleT = setTimeout(() => C.on && $('#cams').classList.add('idle'), 2500);
+  }
+  addEventListener('pointermove', awake);
+  addEventListener('pointerdown', awake);
+
   // ------------------------------------------------------------------ on
   function start() {
     if (C.on) return;
@@ -352,6 +362,7 @@
     $('#start').hidden = true;
     S.init();
     clock0 = performance.now();
+    awake();
     C.go(0);
     setTimeout(signal, 6000);
   }

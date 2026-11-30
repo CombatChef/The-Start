@@ -1,0 +1,356 @@
+/* The house cameras: the feed fills the screen; the HUD is laid out for 1920x1080 and scales
+   with it (--u is one pixel of that), pinned to the screen's edges at any other size. */
+:root {
+  color-scheme: dark;
+  --u: min(calc(100vw / 1920), calc(100vh / 1080));
+  --ink: #d9e3dc;
+  --dim: rgba(217, 227, 220, 0.55);
+  --faint: rgba(217, 227, 220, 0.22);
+  --red: #e2483d;
+  --amber: #e9b44c;
+  --bg: #000;
+}
+* {
+  box-sizing: border-box;
+}
+html,
+body {
+  margin: 0;
+  height: 100%;
+  background: var(--bg);
+  overflow: hidden;
+  color: var(--ink);
+  font-family: 'Share Tech Mono', ui-monospace, 'Courier New', monospace;
+  user-select: none;
+  -webkit-user-select: none;
+}
+#cams {
+  position: fixed;
+  inset: 0;
+  background: #000;
+  cursor: default;
+}
+#feed,
+#static {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  display: block;
+}
+#static {
+  pointer-events: none;
+  opacity: 0;
+}
+/* scan lines, and the dark at the edges of a cheap lens */
+#lines {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  background: repeating-linear-gradient(to bottom, rgba(0, 0, 0, 0.22) 0, rgba(0, 0, 0, 0.22) 1px, transparent 1px, transparent 3px);
+  mix-blend-mode: multiply;
+}
+#vignette {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  background: radial-gradient(ellipse at 50% 50%, transparent 52%, rgba(0, 0, 0, 0.55) 100%);
+}
+
+/* ------------------------------------------------------------------ the HUD */
+#hud {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  text-shadow: 0 0 calc(6 * var(--u)) rgba(0, 0, 0, 0.9);
+}
+#hud button {
+  pointer-events: auto;
+}
+.corner {
+  position: absolute;
+  width: calc(54 * var(--u));
+  height: calc(54 * var(--u));
+  border: 0 solid var(--faint);
+}
+.corner.tl {
+  left: calc(36 * var(--u));
+  top: calc(36 * var(--u));
+  border-width: calc(2 * var(--u)) 0 0 calc(2 * var(--u));
+}
+.corner.tr {
+  right: calc(36 * var(--u));
+  top: calc(36 * var(--u));
+  border-width: calc(2 * var(--u)) calc(2 * var(--u)) 0 0;
+}
+.corner.bl {
+  left: calc(36 * var(--u));
+  bottom: calc(36 * var(--u));
+  border-width: 0 0 calc(2 * var(--u)) calc(2 * var(--u));
+}
+.corner.br {
+  right: calc(36 * var(--u));
+  bottom: calc(36 * var(--u));
+  border-width: 0 calc(2 * var(--u)) calc(2 * var(--u)) 0;
+}
+
+#top-left {
+  position: absolute;
+  left: calc(64 * var(--u));
+  top: calc(56 * var(--u));
+}
+.rec {
+  display: flex;
+  align-items: center;
+  gap: calc(12 * var(--u));
+  font-size: calc(26 * var(--u));
+  letter-spacing: calc(4 * var(--u));
+  color: var(--ink);
+}
+.rec .dot {
+  width: calc(16 * var(--u));
+  height: calc(16 * var(--u));
+  border-radius: 50%;
+  background: var(--red);
+  box-shadow: 0 0 calc(10 * var(--u)) rgba(226, 72, 61, 0.8);
+  animation: blink 1.2s steps(1) infinite;
+}
+@keyframes blink {
+  50% {
+    opacity: 0;
+  }
+}
+.cam {
+  margin-top: calc(14 * var(--u));
+  display: flex;
+  align-items: baseline;
+  gap: calc(20 * var(--u));
+}
+.cam b {
+  font-weight: 400;
+  font-size: calc(56 * var(--u));
+  letter-spacing: calc(3 * var(--u));
+}
+.cam span {
+  font-size: calc(34 * var(--u));
+  letter-spacing: calc(6 * var(--u));
+  color: var(--dim);
+}
+
+#top-right {
+  position: absolute;
+  right: calc(64 * var(--u));
+  top: calc(56 * var(--u));
+  text-align: right;
+}
+.time {
+  font-size: calc(44 * var(--u));
+  letter-spacing: calc(3 * var(--u));
+}
+.date {
+  font-size: calc(24 * var(--u));
+  letter-spacing: calc(5 * var(--u));
+  color: var(--dim);
+  margin-top: calc(4 * var(--u));
+}
+.tools {
+  margin-top: calc(18 * var(--u));
+  display: flex;
+  gap: calc(10 * var(--u));
+  justify-content: flex-end;
+}
+.tools button {
+  font: inherit;
+  font-size: calc(18 * var(--u));
+  letter-spacing: calc(3 * var(--u));
+  color: var(--dim);
+  background: rgba(0, 0, 0, 0.25);
+  border: calc(1 * var(--u)) solid var(--faint);
+  padding: calc(6 * var(--u)) calc(12 * var(--u));
+  cursor: pointer;
+  opacity: 0.55;
+  transition: opacity 0.2s;
+}
+.tools button:hover,
+.tools button:focus-visible {
+  opacity: 1;
+  outline: none;
+}
+.tools button b {
+  font-weight: 400;
+  color: var(--ink);
+}
+
+/* the faded arrows, either side: the camera before, the camera after */
+.arrow {
+  position: absolute;
+  top: 50%;
+  transform: translateY(-50%);
+  width: calc(150 * var(--u));
+  height: calc(420 * var(--u));
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: calc(18 * var(--u));
+  background: transparent;
+  border: 0;
+  padding: 0;
+  cursor: pointer;
+  color: var(--ink);
+  opacity: 0.16;
+  transition: opacity 0.25s;
+  -webkit-tap-highlight-color: transparent;
+}
+.arrow.left {
+  left: calc(30 * var(--u));
+}
+.arrow.right {
+  right: calc(30 * var(--u));
+}
+.arrow svg {
+  width: calc(44 * var(--u));
+  height: calc(132 * var(--u));
+  overflow: visible;
+}
+.arrow polyline {
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 4;
+  stroke-linecap: square;
+}
+.arrow span {
+  font-size: calc(18 * var(--u));
+  letter-spacing: calc(4 * var(--u));
+  opacity: 0;
+  transition: opacity 0.25s;
+  white-space: nowrap;
+}
+.arrow:hover,
+.arrow:focus-visible {
+  opacity: 0.7;
+  outline: none;
+}
+.arrow:hover span,
+.arrow:focus-visible span {
+  opacity: 1;
+}
+.arrow.pressed {
+  opacity: 0.95;
+}
+
+#bottom {
+  position: absolute;
+  left: calc(64 * var(--u));
+  right: calc(64 * var(--u));
+  bottom: calc(56 * var(--u));
+  display: flex;
+  align-items: flex-end;
+  justify-content: space-between;
+  font-size: calc(20 * var(--u));
+  letter-spacing: calc(4 * var(--u));
+  color: var(--dim);
+}
+.pan {
+  width: calc(300 * var(--u));
+}
+.pan .track {
+  position: relative;
+  margin-top: calc(10 * var(--u));
+  height: calc(4 * var(--u));
+  background: var(--faint);
+}
+.pan .track i {
+  position: absolute;
+  top: calc(-5 * var(--u));
+  width: calc(26 * var(--u));
+  height: calc(14 * var(--u));
+  margin-left: calc(-13 * var(--u));
+  background: var(--ink);
+  opacity: 0.8;
+}
+.strip {
+  display: flex;
+  gap: calc(10 * var(--u));
+  align-items: flex-end;
+}
+.strip i {
+  display: block;
+  width: calc(46 * var(--u));
+  height: calc(6 * var(--u));
+  background: var(--faint);
+  transition: background 0.2s, height 0.2s;
+}
+.strip i.on {
+  background: var(--ink);
+  height: calc(10 * var(--u));
+}
+.signal {
+  width: calc(300 * var(--u));
+  display: flex;
+  align-items: flex-end;
+  justify-content: flex-end;
+  gap: calc(14 * var(--u));
+}
+.bars {
+  display: flex;
+  align-items: flex-end;
+  gap: calc(4 * var(--u));
+}
+.bars i {
+  width: calc(6 * var(--u));
+  background: var(--ink);
+  opacity: 0.75;
+}
+.bars i:nth-child(1) {
+  height: calc(8 * var(--u));
+}
+.bars i:nth-child(2) {
+  height: calc(14 * var(--u));
+}
+.bars i:nth-child(3) {
+  height: calc(20 * var(--u));
+}
+.bars i:nth-child(4) {
+  height: calc(26 * var(--u));
+}
+.signal.weak .bars i:nth-child(n + 3) {
+  opacity: 0.15;
+}
+
+/* before the cameras are on (sound needs a click first) */
+#start {
+  position: absolute;
+  inset: 0;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: calc(26 * var(--u));
+  background: #000;
+  z-index: 5;
+}
+#start button {
+  font: inherit;
+  font-size: calc(36 * var(--u));
+  letter-spacing: calc(8 * var(--u));
+  color: var(--ink);
+  background: transparent;
+  border: calc(2 * var(--u)) solid var(--dim);
+  padding: calc(20 * var(--u)) calc(44 * var(--u));
+  cursor: pointer;
+}
+#start button:hover,
+#start button:focus-visible {
+  border-color: var(--ink);
+  outline: none;
+}
+#start p {
+  margin: 0;
+  font-size: calc(20 * var(--u));
+  letter-spacing: calc(3 * var(--u));
+  color: var(--dim);
+}
+#start[hidden] {
+  display: none;
+}

@@ -1,0 +1,58 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>House Cameras</title>
+    <link rel="preconnect" href="https://fonts.googleapis.com" />
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+    <link href="https://fonts.googleapis.com/css2?family=Share+Tech+Mono&display=swap" rel="stylesheet" />
+    <link rel="stylesheet" href="css/style.css" />
+  </head>
+  <body>
+    <div id="cams">
+      <canvas id="feed"></canvas>
+      <div id="lines" aria-hidden="true"></div>
+      <div id="vignette" aria-hidden="true"></div>
+
+      <div id="hud">
+        <i class="corner tl"></i><i class="corner tr"></i><i class="corner bl"></i><i class="corner br"></i>
+
+        <header id="top-left">
+          <div class="rec"><i class="dot"></i>REC</div>
+          <div class="cam"><b id="cam-num">CAM 01</b><span id="cam-name">BEDROOM</span></div>
+        </header>
+
+        <header id="top-right">
+          <div class="time" id="clock">12:00:00 AM</div>
+          <div class="date" id="date">NOV 30 2026</div>
+          <div class="tools">
+            <button id="btn-sound" type="button">SOUND <b>ON</b></button>
+            <button id="btn-full" type="button">FULL SCREEN</button>
+          </div>
+        </header>
+
+        <button class="arrow left" id="prev" type="button" aria-label="Previous camera">
+          <svg viewBox="0 0 40 120" aria-hidden="true"><polyline points="34,6 6,60 34,114" /></svg>
+          <span id="prev-name">BACK DOOR</span>
+        </button>
+        <button class="arrow right" id="next" type="button" aria-label="Next camera">
+          <svg viewBox="0 0 40 120" aria-hidden="true"><polyline points="6,6 34,60 6,114" /></svg>
+          <span id="next-name">BATHROOM</span>
+        </button>
+
+        <footer id="bottom">
+          <div class="pan"><span>AUTO PAN</span><div class="track"><i id="pan-mark"></i></div></div>
+          <div class="strip" id="strip"></div>
+          <div class="signal"><span class="bars"><i></i><i></i><i></i><i></i></span><span id="signal-text">LIVE</span></div>
+        </footer>
+      </div>
+
+      <canvas id="static"></canvas>
+      <div id="start"><button type="button" id="start-btn">TURN ON CAMERAS</button><p>← → or the arrows to switch · 1–7 for a camera · F for full screen</p></div>
+    </div>
+
+    <script src="js/feeds.js"></script>
+    <script src="js/cams.js"></script>
+  </body>
+</html>

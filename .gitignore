@@ -30,3 +30,9 @@ brayan/js/sounds.js
 brayan/assets/audio/
 brayan/js/images.js
 brayan/build/
+
+# the cameras: the videos of the house, and everything made from them, stay out of the repo
+cameras/assets/video/
+cameras/js/feeds.js
+cameras/build/
+cameras/dist/

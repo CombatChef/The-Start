@@ -14,8 +14,8 @@ The photos aren't in the repo (it's public): put them in `horror/assets/source/`
     curl -LO https://github.com/danielgatis/rembg/releases/download/v0.0.0/u2net_human_seg.onnx
     python3 horror/tools/make_faces.py u2net_human_seg.onnx
 
-That writes `portrait_neutral.png`, `portrait_hit.png` and `portrait_low.png` (75 x 87 pixels;
-`FACES_PX=24` makes them chunkier, 50 x 58). What the tool does to each photo:
+That writes `portrait_neutral.png`, `portrait_hit.png` and `portrait_low.png` (40 x 46 pixels;
+`FACES_PX` changes that: 24 is 50 x 58, 16 is 75 x 87). What the tool does to each photo:
 
 1. Lines it up on the eyes, so the three faces swap without the head jumping.
 2. Cuts the person out of the background (U^2-Net's person model) onto near-black.

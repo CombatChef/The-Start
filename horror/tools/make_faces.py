@@ -33,7 +33,7 @@ EYES = {
 }
 CW, CH = 1200, 1400              # the canvas everything is lined up on
 EYE_L, EYE_R = (430, 640), (770, 640)
-PX = int(os.environ.get('FACES_PX', 16))  # canvas pixels to each portrait pixel (16 -> 75 x 87)
+PX = int(os.environ.get('FACES_PX', 30))  # canvas pixels to each portrait pixel (30 -> 40 x 46)
 BG = (24, 17, 14)                # behind him: near black, a little warm
 
 # The warm filter: shadow -> light. The skin keeps a little of its own colour on top.

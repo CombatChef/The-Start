@@ -36,3 +36,8 @@ cameras/assets/video/
 cameras/js/feeds.js
 cameras/build/
 cameras/dist/
+
+# the horror fight: the face photos, and the portraits made from them, stay out of the repo
+horror/assets/source/face_*.jpg
+horror/assets/source/portrait_*.png
+horror/assets/source/style_example.png

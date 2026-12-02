@@ -1,0 +1,813 @@
+// The fight's screen: one 320 x 400 canvas, drawn a pixel at a time and scaled up unsmoothed.
+// The hallway at home, with static on it; the hand in the bottom right; and the HUD along the
+// bottom: VITALS (the heartbeat), FIGHT / RUN / REASON, the face, and what's happening.
+(() => {
+  'use strict';
+
+  const W = 320;
+  const H = 400;
+  const canvas = document.getElementById('screen');
+  const ctx = canvas.getContext('2d');
+  ctx.imageSmoothingEnabled = false;
+
+  // ---- colours: all warm --------------------------------------------------------------------
+  const C = {
+    ink: '#0a0504', // outlines, text shadow
+    band: '#0d0604', // the HUD's strip
+    fill: '#1b0d08',
+    fill2: '#22110a',
+    rim: '#4e2716',
+    lit: '#8a4a28', // the bevel's lit edge
+    shade: '#2e160c', // and its shaded one
+    rivet: '#b5703f',
+    text: '#e9c193',
+    dim: '#8c5a38',
+    hi: '#ffb45a',
+    pick: '#3c1c0f', // the row you're on
+    pickTop: '#6a3519',
+    screen: '#0b0504',
+    grid: '#2a120a',
+    trace: '#ff6a3a',
+    trace2: '#c4452a',
+    trace3: '#6e2618',
+    head: '#ffd9a0',
+    heart: '#d8402a',
+    heartHi: '#ff7a4a',
+    hp: '#d0582c',
+    hpLow: '#e2452b',
+    hpOff: '#2a120c',
+  };
+
+  // ---- layout ----------------------------------------------------------------------------
+  const PY = 345; // the panels' top
+  const PH = 52;
+  const RAIL = 340; // the HUD strip's top edge
+  const VITALS = { x: 3, y: PY, w: 74, h: PH };
+  const OPTIONS = { x: 80, y: PY, w: 54, h: PH };
+  const FACE = { x: 137, y: PY, w: 46, h: PH };
+  const MESSAGE = { x: 186, y: PY, w: 131, h: PH };
+  const MENU = { x: 3, w: 131, h: 74, open: RAIL - 12 - 74 - 1, shut: PY + 4 }; // clear of the strip's dither
+  const ECG = { x: VITALS.x + 4, y: PY + 4, w: 66, h: 24 };
+
+  const ACTIONS = ['FIGHT', 'RUN', 'REASON'];
+  const ITEMS = [
+    { name: 'KNIFE', took: 'You take the KNIFE.', hit: 'You slash at the dark.' },
+    { name: 'PENCIL', took: 'You take the PENCIL.', hit: 'You stab with the PENCIL.' },
+    { name: 'FIST', took: '', hit: 'You swing your FIST.' },
+    { name: 'SHEEP PLUSH', took: 'You take the SHEEP PLUSH.', hit: 'You hold the SHEEP PLUSH up to the dark.' },
+  ];
+
+  // ---- state -----------------------------------------------------------------------------
+  const state = {
+    mode: 'main', // main | fight | busy
+    action: 0,
+    item: 0,
+    face: 'neutral', // neutral | hit | low
+    hp: 100,
+    bpm: 72,
+    menuY: MENU.shut,
+    shake: 0,
+    flash: 0,
+    flicker: 0,
+    nextFlicker: 3,
+  };
+  window.FIGHT_STATE = state; // for later: the hits, the heartbeat, low health
+
+  // ---- pictures --------------------------------------------------------------------------
+  const pics = {};
+  function loadPics() {
+    const names = Object.keys(window.IMAGES || {});
+    return Promise.all(names.map((n) => new Promise((ok) => {
+      const im = new Image();
+      im.onload = () => ok();
+      im.onerror = () => ok();
+      im.src = window.IMAGES[n];
+      pics[n] = im;
+    })));
+  }
+
+  // Where each hand "is": the point that reaches (between the fingertips; the knuckles).
+  const HAND = {
+    open: { ax: 50, ay: 8 },
+    fist: { ax: 40, ay: 12 },
+  };
+  const REST = { x: 266, y: 272 }; // the fist's knuckles, at rest
+  const hand = { sprite: 'fist', x: REST.x, y: REST.y, rot: 0, scale: 1 };
+
+  // ---- crisp text ------------------------------------------------------------------------
+  // Text is drawn once to its own canvas and every pixel made fully on or off: no smoothing.
+  const FONT = '8px Silkscreen';
+  const textCache = new Map();
+  function glyphs(str, color) {
+    const key = str + '|' + color;
+    let c = textCache.get(key);
+    if (c) return c;
+    const m = document.createElement('canvas').getContext('2d');
+    m.font = FONT;
+    const w = Math.max(1, Math.ceil(m.measureText(str).width) + 1);
+    c = document.createElement('canvas');
+    c.width = w;
+    c.height = 10;
+    const g = c.getContext('2d');
+    g.font = FONT;
+    g.fillStyle = color;
+    g.textBaseline = 'alphabetic';
+    g.fillText(str, 0, 7);
+    const d = g.getImageData(0, 0, w, 10);
+    for (let i = 3; i < d.data.length; i += 4) d.data[i] = d.data[i] >= 110 ? 255 : 0;
+    g.putImageData(d, 0, 0);
+    textCache.set(key, c);
+    return c;
+  }
+  function textWidth(str) {
+    return glyphs(str, C.text).width - 1;
+  }
+  function text(str, x, y, color = C.text, shadow = true) {
+    if (shadow) ctx.drawImage(glyphs(str, C.ink), Math.round(x) + 1, Math.round(y) + 1);
+    ctx.drawImage(glyphs(str, color), Math.round(x), Math.round(y));
+  }
+  function wrap(str, width) {
+    const lines = [];
+    let line = '';
+    for (const word of str.split(' ')) {
+      const next = line ? line + ' ' + word : word;
+      if (line && textWidth(next) > width) {
+        lines.push(line);
+        line = word;
+      } else line = next;
+    }
+    if (line) lines.push(line);
+    return lines;
+  }
+
+  // ---- seeded randomness (so the grime on the panels is the same every time) -------------
+  function rng(seed) {
+    let s = seed >>> 0;
+    return () => {
+      s = (s * 1664525 + 1013904223) >>> 0;
+      return s / 4294967296;
+    };
+  }
+
+  // ---- panels ----------------------------------------------------------------------------
+  // Rusted, bevelled, riveted, with notched corners and a dithered fill; drawn once.
+  function makePanel(w, h, seed) {
+    const c = document.createElement('canvas');
+    c.width = w;
+    c.height = h;
+    const g = c.getContext('2d');
+    const px = (x, y, col, pw = 1, ph = 1) => {
+      g.fillStyle = col;
+      g.fillRect(x, y, pw, ph);
+    };
+    px(0, 0, C.ink, w, h);
+    // the dithered fill
+    for (let y = 3; y < h - 3; y++) {
+      for (let x = 3; x < w - 3; x++) px(x, y, (x + y) % 2 ? C.fill : C.fill2);
+    }
+    // bevel: lit above and to the left, shaded below and to the right; a rim inside it
+    px(1, 1, C.lit, w - 2, 1);
+    px(1, 1, C.lit, 1, h - 2);
+    px(1, h - 2, C.shade, w - 2, 1);
+    px(w - 2, 1, C.shade, 1, h - 2);
+    px(2, 2, C.rim, w - 4, 1);
+    px(2, 2, C.rim, 1, h - 4);
+    px(2, h - 3, C.ink, w - 4, 1);
+    px(w - 3, 2, C.ink, 1, h - 4);
+    // notched corners
+    for (const [x, y] of [[0, 0], [w - 1, 0], [0, h - 1], [w - 1, h - 1]]) g.clearRect(x, y, 1, 1);
+    px(1, 1, C.rim);
+    px(w - 2, 1, C.rim);
+    px(1, h - 2, C.ink);
+    px(w - 2, h - 2, C.ink);
+    // rust and grime
+    const r = rng(seed);
+    for (let i = 0; i < (w * h) / 40; i++) {
+      const x = 3 + Math.floor(r() * (w - 6));
+      const y = 3 + Math.floor(r() * (h - 6));
+      px(x, y, r() < 0.7 ? '#140906' : '#3a1b0e');
+    }
+    for (let i = 0; i < w / 14; i++) {
+      // a streak of rust running down from the top edge
+      const x = 3 + Math.floor(r() * (w - 6));
+      const len = 2 + Math.floor(r() * 5);
+      px(x, 3, '#4a2112', 1, len);
+      px(x, 3 + len, '#2e140b');
+    }
+    // rivets
+    for (const [x, y] of [[3, 3], [w - 5, 3], [3, h - 5], [w - 5, h - 5]]) {
+      px(x, y, C.rivet);
+      px(x + 1, y, '#7a4424');
+      px(x, y + 1, '#7a4424');
+      px(x + 1, y + 1, C.ink);
+    }
+    return c;
+  }
+
+  function makeTab(label) {
+    const w = textWidth(label) + 9;
+    const c = document.createElement('canvas');
+    c.width = w;
+    c.height = 10;
+    const g = c.getContext('2d');
+    g.fillStyle = C.ink;
+    g.fillRect(0, 0, w, 10);
+    g.clearRect(0, 0, 1, 1);
+    g.clearRect(w - 1, 0, 1, 1);
+    g.fillStyle = C.lit;
+    g.fillRect(1, 1, w - 2, 1);
+    g.fillStyle = '#5a2c16';
+    g.fillRect(1, 2, w - 2, 8);
+    g.fillStyle = C.shade;
+    g.fillRect(w - 2, 2, 1, 8);
+    g.drawImage(glyphs(label, C.ink), 5, 3);
+    g.drawImage(glyphs(label, C.hi), 4, 2);
+    return c;
+  }
+
+  // The strip the HUD sits on: dithered out of the hallway, a riveted rail, then dark.
+  function makeStrip() {
+    const c = document.createElement('canvas');
+    c.width = W;
+    c.height = H - RAIL + 12;
+    const g = c.getContext('2d');
+    const top = 12; // dither rows above the rail
+    for (let y = 0; y < top; y++) {
+      const density = (y + 1) / (top + 1);
+      for (let x = 0; x < W; x++) {
+        const bayer = [[0, 8, 2, 10], [12, 4, 14, 6], [3, 11, 1, 9], [15, 7, 13, 5]][y % 4][x % 4] / 16;
+        if (bayer < density) {
+          g.fillStyle = C.band;
+          g.fillRect(x, y, 1, 1);
+        }
+      }
+    }
+    g.fillStyle = C.band;
+    g.fillRect(0, top, W, c.height - top);
+    g.fillStyle = C.ink;
+    g.fillRect(0, top, W, 1);
+    g.fillStyle = C.lit;
+    g.fillRect(0, top + 1, W, 1);
+    g.fillStyle = C.rim;
+    g.fillRect(0, top + 2, W, 1);
+    g.fillStyle = C.ink;
+    g.fillRect(0, top + 3, W, 1);
+    for (let x = 6; x < W; x += 22) {
+      g.fillStyle = C.rivet;
+      g.fillRect(x, top + 1, 1, 1);
+      g.fillStyle = C.ink;
+      g.fillRect(x + 1, top + 2, 1, 1);
+    }
+    return c;
+  }
+
+  // Little pictures for the items until their real ones come.
+  const ICON_ART = {
+    KNIFE: [
+      '..........##',
+      '.........#a#',
+      '........#a#.',
+      '.......#a#..',
+      '......#a#...',
+      '.....#a#....',
+      '...#.#a#....',
+      '....##......',
+      '...#b#......',
+      '..#b#.......',
+      '.#b#........',
+      '.##.........',
+    ],
+    PENCIL: [
+      '.........##.',
+      '........#cc#',
+      '.......#yy#.',
+      '......#yy#..',
+      '.....#yy#...',
+      '....#yy#....',
+      '...#yy#.....',
+      '..#yy#......',
+      '.#ww#.......',
+      '.#w#........',
+      '#k#.........',
+      '##..........',
+    ],
+    FIST: [
+      '............',
+      '...####.....',
+      '..#ssss##...',
+      '.#ssssss#...',
+      '.#s#s#s#s#..',
+      '.#ssssssss#.',
+      '.#ssssssss#.',
+      '..#ssssss#..',
+      '..#ssssss#..',
+      '...#jjjj#...',
+      '...#jjjj#...',
+      '...######...',
+    ],
+    'SHEEP PLUSH': [
+      '............',
+      '...##.##....',
+      '..#ww#ww##..',
+      '.#wwwwwww##.',
+      '#wwwwwwwkk#.',
+      '#wwwwwwkkkk#',
+      '#wwwwwwwkk#.',
+      '.#wwwwwww#..',
+      '..##w##w#...',
+      '...#k#.#k#..',
+      '...#k#.#k#..',
+      '............',
+    ],
+  };
+  const ICON_COL = { '#': C.ink, a: '#d9b48a', b: '#6a3519', c: '#e88a6a', y: '#e0a040', w: '#e9d2b0', k: '#3a1b0e', s: '#c98a5a', j: '#a08060' };
+  function makeIcon(name) {
+    const art = ICON_ART[name];
+    const c = document.createElement('canvas');
+    c.width = 12;
+    c.height = 12;
+    const g = c.getContext('2d');
+    art.forEach((row, y) => [...row].forEach((ch, x) => {
+      if (ch === '.') return;
+      g.fillStyle = ICON_COL[ch];
+      g.fillRect(x, y, 1, 1);
+    }));
+    return c;
+  }
+
+  const HEART = ['.##.##.', '#######', '#######', '.#####.', '..###..', '...#...'];
+  function drawHeart(x, y, big) {
+    HEART.forEach((row, j) => [...row].forEach((ch, i) => {
+      if (ch !== '#') return;
+      ctx.fillStyle = big ? C.heartHi : C.heart;
+      ctx.fillRect(x + i, y + j, 1, 1);
+    }));
+    if (big) {
+      // the beat: a ring of light around it
+      ctx.fillStyle = 'rgba(255,122,74,0.35)';
+      ctx.fillRect(x - 1, y + 1, 1, 2);
+      ctx.fillRect(x + 7, y + 1, 1, 2);
+      ctx.fillRect(x + 1, y - 1, 2, 1);
+      ctx.fillRect(x + 4, y - 1, 2, 1);
+    }
+  }
+
+  // ---- static ----------------------------------------------------------------------------
+  const STATIC = [];
+  function makeStatic() {
+    for (let f = 0; f < 6; f++) {
+      const c = document.createElement('canvas');
+      c.width = W;
+      c.height = H;
+      const g = c.getContext('2d');
+      const d = g.createImageData(W, H);
+      const r = rng(101 + f * 7919);
+      for (let i = 0; i < W * H; i++) {
+        if (r() > 0.4) continue;
+        const v = 40 + r() * 215;
+        d.data[i * 4] = v;
+        d.data[i * 4 + 1] = v * 0.78;
+        d.data[i * 4 + 2] = v * 0.58;
+        d.data[i * 4 + 3] = 255;
+      }
+      g.putImageData(d, 0, 0);
+      STATIC.push(c);
+    }
+  }
+
+  // ---- the heartbeat (a sweep, like a hospital monitor) ----------------------------------
+  const ecg = { ys: new Array(ECG.w - 2).fill(0), head: 0, phase: 0, beat: 0 };
+  const SWEEP = 34; // pixels a second
+  function wave(p) {
+    if (p >= 0.08 && p < 0.16) return 1.6 * Math.sin((Math.PI * (p - 0.08)) / 0.08);
+    if (p >= 0.26 && p < 0.28) return -1.5;
+    if (p >= 0.28 && p < 0.32) return 9 * (1 - Math.abs(p - 0.3) / 0.02);
+    if (p >= 0.32 && p < 0.35) return -3;
+    if (p >= 0.48 && p < 0.62) return 3 * Math.sin((Math.PI * (p - 0.48)) / 0.14);
+    return 0;
+  }
+  function stepEcg(dt) {
+    const n = ecg.ys.length;
+    const from = ecg.head;
+    ecg.head += SWEEP * dt;
+    for (let i = Math.floor(from) + 1; i <= Math.floor(ecg.head); i++) {
+      const before = ecg.phase;
+      ecg.phase += state.bpm / 60 / SWEEP;
+      if (before < 0.3 && ecg.phase >= 0.3) ecg.beat = 0.14;
+      if (ecg.phase >= 1) ecg.phase -= 1;
+      ecg.ys[i % n] = wave(ecg.phase);
+    }
+    ecg.head %= n;
+    ecg.beat = Math.max(0, ecg.beat - dt);
+  }
+  function drawEcg() {
+    const { x, y, w, h } = ECG;
+    ctx.fillStyle = C.ink;
+    ctx.fillRect(x, y, w, h);
+    ctx.fillStyle = C.shade;
+    ctx.fillRect(x, y + h - 1, w, 1);
+    ctx.fillStyle = C.screen;
+    ctx.fillRect(x + 1, y + 1, w - 2, h - 2);
+    ctx.fillStyle = C.grid;
+    for (let gy = y + 3; gy < y + h - 1; gy += 5) for (let gx = x + 3; gx < x + w - 1; gx += 5) ctx.fillRect(gx, gy, 1, 1);
+    const n = ecg.ys.length;
+    const mid = y + Math.round(h * 0.62);
+    const head = Math.floor(ecg.head);
+    let prev = null;
+    for (let i = 0; i < n; i++) {
+      const behind = (head - i + n) % n;
+      if (behind > n - 5) { prev = null; continue; } // the gap ahead of the sweep
+      const yy = mid - Math.round(ecg.ys[i]);
+      ctx.fillStyle = behind < 10 ? C.trace : behind < 40 ? C.trace2 : C.trace3;
+      if (prev === null || i === 0) ctx.fillRect(x + 1 + i, yy, 1, 1);
+      else ctx.fillRect(x + 1 + i, Math.min(prev, yy), 1, Math.abs(prev - yy) + 1);
+      prev = yy;
+    }
+    const hy = mid - Math.round(ecg.ys[head % n]);
+    ctx.fillStyle = C.head;
+    ctx.fillRect(x + 1 + head, hy, 1, 1);
+    ctx.fillStyle = 'rgba(255,217,160,0.4)';
+    ctx.fillRect(x + head, hy - 1, 3, 3);
+  }
+
+  // ---- tweens ----------------------------------------------------------------------------
+  const tweens = [];
+  const ease = {
+    out: (t) => 1 - (1 - t) * (1 - t),
+    in: (t) => t * t,
+    inOut: (t) => (t < 0.5 ? 2 * t * t : 1 - 2 * (1 - t) * (1 - t)),
+  };
+  function tween(obj, to, ms, fn = ease.out) {
+    return new Promise((done) => {
+      const from = {};
+      for (const k in to) from[k] = obj[k];
+      tweens.push({ obj, from, to, ms, t: 0, fn, done });
+    });
+  }
+  function wait(ms) {
+    return tween({ v: 0 }, { v: 1 }, ms, (t) => t);
+  }
+  function stepTweens(dt) {
+    for (let i = tweens.length - 1; i >= 0; i--) {
+      const tw = tweens[i];
+      tw.t = Math.min(tw.ms, tw.t + dt * 1000);
+      const k = tw.fn(tw.ms ? tw.t / tw.ms : 1);
+      for (const key in tw.to) tw.obj[key] = tw.from[key] + (tw.to[key] - tw.from[key]) * k;
+      if (tw.t >= tw.ms) {
+        tweens.splice(i, 1);
+        tw.done();
+      }
+    }
+  }
+
+  // ---- what's happening (typed out) ------------------------------------------------------
+  const msg = { lines: [], shown: 0, total: 0, done: null };
+  function say(str) {
+    msg.lines = wrap(str, MESSAGE.w - 12);
+    msg.total = msg.lines.reduce((a, l) => a + l.length, 0);
+    msg.shown = 0;
+    return new Promise((ok) => (msg.done = ok));
+  }
+  function stepMessage(dt) {
+    if (msg.shown < msg.total) {
+      msg.shown = Math.min(msg.total, msg.shown + dt * 42);
+      if (msg.shown >= msg.total && msg.done) {
+        const d = msg.done;
+        msg.done = null;
+        d();
+      }
+    }
+  }
+  function drawMessage() {
+    let left = Math.floor(msg.shown);
+    msg.lines.slice(0, 4).forEach((line, i) => {
+      if (left <= 0) return;
+      text(line.slice(0, left), MESSAGE.x + 6, MESSAGE.y + 6 + i * 10, C.text);
+      left -= line.length;
+    });
+    if (msg.shown >= msg.total && state.mode !== 'busy' && Math.floor(now * 2) % 2) {
+      ctx.fillStyle = C.dim; // a blinking caret: waiting on you
+      ctx.fillRect(MESSAGE.x + MESSAGE.w - 9, MESSAGE.y + PH - 9, 3, 3);
+    }
+  }
+
+  // ---- the turn (placeholders until the monster's in) ------------------------------------
+  function shake(px) { state.shake = Math.max(state.shake, px); }
+  function flash(v) { state.flash = Math.max(state.flash, v); }
+
+  async function useItem(i) {
+    const item = ITEMS[i];
+    state.mode = 'busy';
+    if (item.name === 'FIST') {
+      tween(state, { menuY: MENU.shut }, 220, ease.in);
+      // the hand opens, then clenches
+      Object.assign(hand, { sprite: 'open', x: REST.x - 4, y: REST.y - 10 });
+      await wait(160);
+      Object.assign(hand, { sprite: 'fist', x: REST.x, y: REST.y });
+      shake(1);
+      await wait(220);
+    } else {
+      // it opens and reaches for the item, takes it, and comes back
+      const slot = itemSlot(i);
+      Object.assign(hand, { sprite: 'open', x: REST.x - 4, y: REST.y - 10 });
+      await wait(90);
+      await tween(hand, { x: slot.x + 8, y: slot.y + 6, rot: -0.4 }, 340, ease.out);
+      await wait(110);
+      Object.assign(hand, { sprite: 'fist' }); // (the hand holding it goes here, when it's in)
+      shake(1);
+      await wait(150);
+      tween(state, { menuY: MENU.shut }, 260, ease.in);
+      await tween(hand, { x: REST.x, y: REST.y, rot: 0 }, 300, ease.inOut);
+      await say(item.took);
+      await wait(250);
+    }
+    // the attack: a lunge at the door
+    await tween(hand, { x: 150, y: 190, rot: -0.18, scale: 1.35 }, 150, ease.in);
+    shake(4);
+    flash(0.35);
+    say(item.hit);
+    await wait(120);
+    await tween(hand, { x: REST.x, y: REST.y, rot: 0, scale: 1 }, 320, ease.inOut);
+    await waitForMessage();
+    await wait(500);
+    await say('Nothing is there. Yet.');
+    state.mode = 'main';
+  }
+
+  function waitForMessage() {
+    return msg.shown >= msg.total ? Promise.resolve() : new Promise((ok) => {
+      const prev = msg.done;
+      msg.done = () => { if (prev) prev(); ok(); };
+    });
+  }
+
+  async function act(i) {
+    const what = ACTIONS[i];
+    if (what === 'FIGHT') {
+      state.mode = 'fight';
+      tween(state, { menuY: MENU.open }, 240, ease.out);
+      return;
+    }
+    state.mode = 'busy';
+    if (what === 'RUN') {
+      shake(1);
+      await say('Your legs won\'t move.');
+    } else {
+      await say('You call out down the hall. The breathing stops.');
+    }
+    await wait(300);
+    state.mode = 'main';
+  }
+
+  function back() {
+    if (state.mode !== 'fight') return;
+    state.mode = 'main';
+    tween(state, { menuY: MENU.shut }, 200, ease.in);
+  }
+
+  function itemSlot(i) {
+    return { x: MENU.x + 6, y: Math.round(state.menuY) + 6 + i * 16 + 1 };
+  }
+
+  // ---- input -----------------------------------------------------------------------------
+  function move(d) {
+    if (state.mode === 'main') state.action = (state.action + d + ACTIONS.length) % ACTIONS.length;
+    else if (state.mode === 'fight') state.item = (state.item + d + ITEMS.length) % ITEMS.length;
+  }
+  function confirm() {
+    if (msg.shown < msg.total) { msg.shown = msg.total; if (msg.done) { const d = msg.done; msg.done = null; d(); } return; }
+    if (state.mode === 'main') act(state.action);
+    else if (state.mode === 'fight') useItem(state.item);
+  }
+
+  addEventListener('keydown', (e) => {
+    const k = e.key.toLowerCase();
+    if (['arrowup', 'w'].includes(k)) move(-1);
+    else if (['arrowdown', 's'].includes(k)) move(1);
+    else if (['z', 'enter', ' '].includes(k)) confirm();
+    else if (['x', 'escape', 'backspace'].includes(k)) back();
+    else if (k === '1') state.face = 'neutral';
+    else if (k === '2') state.face = 'hit';
+    else if (k === '3') state.face = 'low';
+    else return;
+    e.preventDefault();
+  });
+
+  function stagePoint(e) {
+    const r = canvas.getBoundingClientRect();
+    return { x: ((e.clientX - r.left) * W) / r.width, y: ((e.clientY - r.top) * H) / r.height };
+  }
+  function inside(p, b) { return p.x >= b.x && p.x < b.x + b.w && p.y >= b.y && p.y < b.y + b.h; }
+  function optionRow(i) { return { x: OPTIONS.x + 2, y: OPTIONS.y + 4 + i * 14, w: OPTIONS.w - 4, h: 13 }; }
+  function itemRow(i) { return { x: MENU.x + 3, y: Math.round(state.menuY) + 4 + i * 16, w: MENU.w - 6, h: 16 }; }
+  function backTab() { return { x: MENU.x + MENU.w - tabs.back.width - 4, y: Math.round(state.menuY) - 9, w: tabs.back.width, h: 10 }; }
+
+  canvas.addEventListener('pointermove', (e) => {
+    const p = stagePoint(e);
+    let over = false;
+    if (state.mode === 'main') ACTIONS.forEach((_, i) => { if (inside(p, optionRow(i))) { state.action = i; over = true; } });
+    if (state.mode === 'fight') {
+      ITEMS.forEach((_, i) => { if (inside(p, itemRow(i))) { state.item = i; over = true; } });
+      if (inside(p, backTab())) over = true;
+    }
+    canvas.style.cursor = over ? 'pointer' : 'default';
+  });
+  canvas.addEventListener('pointerdown', (e) => {
+    const p = stagePoint(e);
+    if (msg.shown < msg.total) { confirm(); return; }
+    if (state.mode === 'main') {
+      ACTIONS.forEach((_, i) => { if (inside(p, optionRow(i))) { state.action = i; act(i); } });
+    } else if (state.mode === 'fight') {
+      if (inside(p, backTab())) return back();
+      const hit = ITEMS.findIndex((_, i) => inside(p, itemRow(i)));
+      if (hit >= 0) { state.item = hit; useItem(hit); } else if (!inside(p, { x: MENU.x, y: state.menuY, w: MENU.w, h: MENU.h })) back();
+    }
+  });
+
+  // ---- fit the screen --------------------------------------------------------------------
+  function fit() {
+    const s = Math.min(innerWidth / W, innerHeight / H);
+    const whole = Math.floor(s);
+    const k = whole >= 1 && whole >= s * 0.8 ? whole : s; // whole pixels when it costs little
+    canvas.style.width = `${Math.floor(W * k)}px`;
+    canvas.style.height = `${Math.floor(H * k)}px`;
+  }
+  addEventListener('resize', fit);
+
+  // ---- drawing ---------------------------------------------------------------------------
+  let panels, tabs, strip, icons;
+  let now = 0;
+
+  function drawHand(dx, dy) {
+    const im = pics['hand_' + hand.sprite];
+    if (!im || !im.width) return;
+    const a = HAND[hand.sprite];
+    const bob = state.mode === 'busy' ? 0 : Math.round(Math.sin(now * 1.7) * 1.5);
+    ctx.save();
+    ctx.translate(Math.round(hand.x) + dx, Math.round(hand.y) + bob + dy);
+    ctx.rotate(hand.rot);
+    ctx.scale(hand.scale, hand.scale);
+    ctx.drawImage(im, -a.ax, -a.ay);
+    ctx.restore();
+  }
+
+  function drawMenu() {
+    const y = Math.round(state.menuY);
+    if (y >= MENU.shut) return;
+    ctx.drawImage(tabs.back, backTab().x, y - 9);
+    ctx.drawImage(panels.menu, MENU.x, y);
+    ITEMS.forEach((item, i) => {
+      const r = itemRow(i);
+      const on = i === state.item;
+      if (on) {
+        ctx.fillStyle = C.pick;
+        ctx.fillRect(r.x, r.y, r.w, r.h - 1);
+        ctx.fillStyle = C.pickTop;
+        ctx.fillRect(r.x, r.y, r.w, 1);
+      }
+      const s = itemSlot(i);
+      ctx.fillStyle = C.ink;
+      ctx.fillRect(s.x, s.y, 14, 14);
+      ctx.fillStyle = on ? '#2a140b' : C.screen;
+      ctx.fillRect(s.x + 1, s.y + 1, 12, 12);
+      ctx.fillStyle = C.shade;
+      ctx.fillRect(s.x, s.y + 13, 14, 1);
+      ctx.drawImage(icons[item.name], s.x + 1, s.y + 1);
+      text(item.name, MENU.x + 26, r.y + 4, on ? C.hi : C.dim);
+    });
+  }
+
+  function drawHud() {
+    ctx.drawImage(strip, 0, RAIL - 12);
+    ctx.drawImage(tabs.vitals, VITALS.x + 4, VITALS.y - 9);
+    ctx.drawImage(panels.vitals, VITALS.x, VITALS.y);
+    ctx.drawImage(panels.options, OPTIONS.x, OPTIONS.y);
+    ctx.drawImage(panels.face, FACE.x, FACE.y);
+    ctx.drawImage(panels.message, MESSAGE.x, MESSAGE.y);
+
+    // VITALS
+    drawEcg();
+    const rowY = VITALS.y + 31;
+    drawHeart(VITALS.x + 5, rowY, ecg.beat > 0);
+    text(String(Math.round(state.bpm)).padStart(3, '0'), VITALS.x + 15, rowY, C.hi);
+    text('BPM', VITALS.x + 34, rowY, C.dim);
+    text('HP', VITALS.x + 5, VITALS.y + 41, C.dim);
+    const segs = 10;
+    const on = Math.ceil((state.hp / 100) * segs);
+    for (let i = 0; i < segs; i++) {
+      const sx = VITALS.x + 19 + i * 5;
+      ctx.fillStyle = C.ink;
+      ctx.fillRect(sx, VITALS.y + 41, 5, 7);
+      ctx.fillStyle = i < on ? (state.hp <= 30 ? C.hpLow : C.hp) : C.hpOff;
+      ctx.fillRect(sx + 1, VITALS.y + 42, 3, 5);
+      if (i < on) {
+        ctx.fillStyle = '#f08a50';
+        ctx.fillRect(sx + 1, VITALS.y + 42, 3, 1);
+      }
+    }
+
+    // FIGHT / RUN / REASON
+    ACTIONS.forEach((a, i) => {
+      const r = optionRow(i);
+      const sel = i === state.action && state.mode !== 'busy';
+      if (sel && state.mode === 'main') {
+        ctx.fillStyle = C.pick;
+        ctx.fillRect(r.x + 1, r.y, r.w - 2, r.h - 1);
+        ctx.fillStyle = C.pickTop;
+        ctx.fillRect(r.x + 1, r.y, r.w - 2, 1);
+        // the cursor: a little arrow, nudging
+        const ax = r.x + 3 + (Math.floor(now * 3) % 2);
+        ctx.fillStyle = C.hi;
+        for (let j = 0; j < 4; j++) ctx.fillRect(ax + j, r.y + 3 + j, 1, 7 - j * 2);
+      }
+      const col = state.mode === 'fight' && i === 0 ? C.hi : sel && state.mode === 'main' ? C.hi : C.dim;
+      text(a, r.x + 9, r.y + 3, col);
+    });
+
+    // the face
+    const face = pics['face_' + state.face];
+    if (face && face.width) ctx.drawImage(face, FACE.x + 3, FACE.y + 3);
+
+    drawMessage();
+  }
+
+  function frame(t) {
+    const dt = Math.min(0.05, (t - (frame.last || t)) / 1000);
+    frame.last = t;
+    now = t / 1000;
+    stepTweens(dt);
+    stepEcg(dt);
+    stepMessage(dt);
+    state.shake = Math.max(0, state.shake - dt * 18);
+    state.flash = Math.max(0, state.flash - dt * 2.2);
+
+    // the lights, now and then, dip
+    state.nextFlicker -= dt;
+    if (state.nextFlicker <= 0) {
+      state.flicker = 0.08 + Math.random() * 0.12;
+      state.nextFlicker = 4 + Math.random() * 7;
+    }
+    state.flicker = Math.max(0, state.flicker - dt);
+
+    const s = Math.round(state.shake);
+    const dx = s ? Math.round((Math.random() * 2 - 1) * s) : 0;
+    const dy = s ? Math.round((Math.random() * 2 - 1) * s) : 0;
+
+    ctx.fillStyle = '#000';
+    ctx.fillRect(0, 0, W, H);
+    if (pics.bg && pics.bg.width) ctx.drawImage(pics.bg, dx, dy);
+    if (state.flicker > 0) {
+      ctx.fillStyle = `rgba(0,0,0,${state.flicker > 0.06 ? 0.45 : 0.25})`;
+      ctx.fillRect(0, 0, W, RAIL);
+    }
+    // static: heavier on the hallway, a touch on everything
+    ctx.globalAlpha = 0.07;
+    ctx.drawImage(STATIC[Math.floor(now * 24) % STATIC.length], 0, 0);
+    ctx.globalAlpha = 1;
+    const band = Math.floor((now * 26) % (H + 40)) - 20;
+    ctx.fillStyle = 'rgba(255,190,130,0.05)';
+    ctx.fillRect(0, band, W, 3);
+    if (Math.random() < 0.03) {
+      // a tear: one row of the picture slips sideways
+      const ty = Math.floor(Math.random() * RAIL);
+      ctx.drawImage(canvas, 0, ty, W, 2, 2 + Math.floor(Math.random() * 4), ty, W, 2);
+    }
+
+    drawMenu();
+    drawHand(dx, dy);
+    drawHud();
+
+    ctx.globalAlpha = 0.035;
+    ctx.drawImage(STATIC[(Math.floor(now * 24) + 3) % STATIC.length], 0, 0);
+    ctx.globalAlpha = 1;
+    if (state.flash > 0) {
+      ctx.fillStyle = `rgba(255,176,112,${Math.min(0.5, state.flash).toFixed(2)})`;
+      ctx.fillRect(0, 0, W, H);
+    }
+    requestAnimationFrame(frame);
+  }
+
+  async function start() {
+    fit();
+    try {
+      await Promise.race([document.fonts.load(FONT), wait0(1500)]);
+    } catch (_) { /* the fallback font is still drawn crisp */ }
+    await loadPics();
+    panels = {
+      vitals: makePanel(VITALS.w, VITALS.h, 11),
+      options: makePanel(OPTIONS.w, OPTIONS.h, 23),
+      face: makePanel(FACE.w, FACE.h, 37),
+      message: makePanel(MESSAGE.w, MESSAGE.h, 41),
+      menu: makePanel(MENU.w, MENU.h, 53),
+    };
+    tabs = { vitals: makeTab('VITALS'), back: makeTab('BACK') };
+    strip = makeStrip();
+    icons = Object.fromEntries(ITEMS.map((it) => [it.name, makeIcon(it.name)]));
+    makeStatic();
+    say('Something is breathing behind the door.');
+    requestAnimationFrame(frame);
+  }
+  function wait0(ms) { return new Promise((ok) => setTimeout(ok, ms)); }
+
+  start();
+})();

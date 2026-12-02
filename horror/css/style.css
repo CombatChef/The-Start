@@ -1,0 +1,29 @@
+/* Everything is drawn on one 320 x 400 canvas and scaled up without smoothing. */
+@font-face {
+  font-family: 'Silkscreen';
+  src: url('../../assets/fonts/silkscreen.woff2') format('woff2');
+}
+
+html,
+body {
+  margin: 0;
+  height: 100%;
+  background: #070302;
+  overflow: hidden;
+  touch-action: manipulation;
+  -webkit-user-select: none;
+  user-select: none;
+}
+
+body {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+
+#screen {
+  display: block;
+  image-rendering: pixelated;
+  image-rendering: crisp-edges;
+  cursor: default;
+}

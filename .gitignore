@@ -41,3 +41,8 @@ cameras/dist/
 horror/assets/source/face_*.jpg
 horror/assets/source/portrait_*.png
 horror/assets/source/style_example.png
+horror/assets/source/hallway.jpg
+horror/assets/source/hand_*.jpg
+horror/assets/source/sprite_*.png
+horror/js/images.js
+horror/dist/

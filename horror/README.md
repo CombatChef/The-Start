@@ -1,6 +1,47 @@
 # Horror fight (work in progress)
 
-A turn-based fight with horror in it: mostly pixels, with some real-looking parts.
+A turn-based fight with horror in it: mostly pixels, with some real-looking parts. The hallway at
+home, dimmed and warmed, with static on it. Something large is curled behind the open door
+(not in yet).
+
+Open `index.html` (after making its art: see below), or build it into one file with
+`node horror/tools/build.js` (writes `horror/dist/index.html`, with the art and font inside it).
+
+## The screen
+
+Everything is drawn on one 320 x 400 canvas and scaled up without smoothing, text included
+(Silkscreen, every pixel either on or off). All of it in warm shades.
+
+- **The hallway** fills the screen. Static runs over it, a band rolls down it, a row of it slips
+  now and then, and the lights dip every few seconds.
+- **The hand** rests, clenched, in the bottom right, behind the HUD.
+- **The HUD**, along the bottom on a riveted rail:
+  - **VITALS**: a heart monitor sweeping a steady heartbeat, the BPM (72) and HP in segments.
+    (`window.FIGHT_STATE.bpm` and `.hp` drive them, for when hits speed it up and low health
+    slows it down.)
+  - **FIGHT / RUN / REASON**. FIGHT slides a menu up on that side: KNIFE, PENCIL, FIST, SHEEP
+    PLUSH (little placeholder pictures until the real ones are in). Pick one and the hand opens,
+    reaches for it, takes it, and lunges at the door; pick FIST and it opens and clenches, then
+    lunges. RUN and REASON only say something, for now.
+  - **The face**, bottom centre, in a small border.
+  - **What's happening**, typed out on the right.
+
+| Action | Keys | Mouse / touch |
+| --- | --- | --- |
+| Move | Up / Down, W / S | Hover |
+| Choose | Z, Enter, Space | Click / tap |
+| Back | X, Esc, Backspace | BACK, or tap outside the menu |
+| Skip text | Z while it types | Tap |
+| Try the faces | 1 neutral, 2 hit, 3 low health | |
+
+## The hallway and the hand
+
+The photos aren't in the repo: put `hallway.jpg`, `hand_open.jpg` and `hand_fist.jpg` in
+`horror/assets/source/`, make the faces (below), then `python3 horror/tools/make_images.py`, which
+writes `horror/js/images.js`. The hallway is shrunk to the stage, toned with the faces' warm ramp
+(keeping more of its own colour), darkened, vignetted and given 40 colours. Each hand is cut out
+with its sleeve (GrabCut, from a rough outline in the tool), shrunk, dimmed to the hallway's
+light, and put through the faces' filter and palette.
 
 ## The player's face
 

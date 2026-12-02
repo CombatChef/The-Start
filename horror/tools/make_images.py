@@ -7,9 +7,13 @@ From horror/assets/source/ (the photos aren't in the repo: put them there first)
   hallway.jpg               -> the background: the hallway at home, dimmed and warmed, in pixels
                                (the stage's own size, 320 x 400; the static is added live)
   hand_open.jpg, hand_fist.jpg
-                            -> the hand, open (reaching) and clenched, cut out with the sleeve,
-                               through the same filter and palette as the faces
+                            -> the hand, open and clenched, cut out with the sleeve
+  hold_knife.jpg, hold_pen.jpg, hold_sheep.jpg
+                            -> the hand holding each weapon (in the hallway, bottom right)
+  item_knife.jpg, item_pen.jpg, item_sheep.jpg
+                            -> each weapon on its own, for the FIGHT menu (the open hand is FIST's)
   portrait_*.png            -> the faces (from make_faces.py), as they are
+Everything cut out goes through the faces' warm filter and palette.
 """
 import base64
 import io
@@ -20,7 +24,7 @@ import cv2
 import numpy as np
 from PIL import Image
 
-from make_faces import RAMP, KEEP, warm
+from make_faces import warm
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 SRC = os.path.join(HERE, '..', 'assets', 'source')
@@ -30,16 +34,44 @@ W, H = 320, 400  # the stage
 # The hallway: how much of the photo's own colour stays, how dark it gets, and its palette.
 BG_KEEP, BG_DIM, BG_GAMMA, BG_COLOURS = 0.45, 0.70, 1.35, 40
 
-# The hands: a rough outline around each (photo pixels at 750 x 1000) for GrabCut to start from,
-# and how big they are on the stage (one scale for both, so the fist and the open hand match).
-HANDS = {
-    'open': [(30, 430), (250, 190), (400, 160), (500, 220), (580, 390), (520, 600), (710, 1000),
-             (180, 1000), (120, 780), (200, 720), (30, 500)],
-    'fist': [(330, 240), (420, 250), (490, 330), (495, 480), (600, 620), (715, 1000), (270, 1000),
-             (190, 600), (165, 420), (250, 280)],
+# Everything cut out of a photo: a rough outline around it (photo pixels at 750 x 1000) for
+# GrabCut to start from, outlines of parts that are surely in it (thin, or as dark as what's
+# behind them), and its size on the stage. The hands are all about one size: a fist is ~50 wide.
+CUTS = {
+    'hand_open': dict(scale=0.16, out=[(30, 430), (250, 190), (400, 160), (500, 220), (580, 390), (520, 600),
+                                       (710, 1000), (180, 1000), (120, 780), (200, 720), (30, 500)], jeans=True),
+    'hand_fist': dict(scale=0.16, out=[(330, 240), (420, 250), (490, 330), (495, 480), (600, 620), (715, 1000),
+                                       (270, 1000), (190, 600), (165, 420), (250, 280)], jeans=True),
+    'hold_knife': dict(scale=0.16, light=0.8, out=[(295, 40), (330, 80), (380, 270), (400, 450), (410, 520), (560, 560),
+                                        (700, 600), (750, 610), (750, 1000), (430, 1000), (420, 880), (380, 830),
+                                        (330, 700), (255, 660), (255, 570), (330, 560), (355, 520), (300, 470),
+                                        (283, 200)],
+                       sure=[[(296, 45), (318, 70), (360, 180), (378, 300), (395, 430), (402, 520), (370, 525),
+                              (366, 475), (297, 470), (285, 300), (284, 120)]]),
+    'hold_pen': dict(scale=0.23, out=[(232, 300), (262, 303), (370, 520), (530, 535), (750, 555), (750, 1000),
+                                      (560, 1000), (420, 800), (330, 760), (310, 580), (222, 330)],
+                     sure=[[(236, 306), (252, 302), (275, 330), (380, 560), (372, 600), (355, 590), (250, 360),
+                            (232, 330)]]),
+    'hold_sheep': dict(scale=0.2, out=[(140, 255), (250, 250), (470, 345), (600, 385), (750, 395), (750, 1000),
+                                       (560, 1000), (500, 880), (420, 790), (270, 790), (250, 700), (170, 560),
+                                       (135, 400)],
+                       sure=[[(150, 265), (220, 255), (300, 262), (420, 300), (480, 360), (510, 460), (510, 560),
+                              (470, 640), (450, 700), (400, 760), (300, 770), (260, 700), (200, 560), (150, 430),
+                              (140, 330)],
+                             [(460, 690), (560, 700), (620, 760), (600, 830), (500, 830), (450, 770)]]),
+    # the weapons on their own, turned to lie across their square in the menu
+    'item_knife': dict(out=[(380, 80), (415, 130), (412, 540), (345, 560), (340, 770), (330, 805), (270, 805),
+                            (250, 700), (285, 560), (290, 520), (292, 250), (330, 140)], fit=True, tip=(383, 85)),
+    'item_pen': dict(out=[(530, 165), (565, 180), (555, 260), (380, 560), (270, 775), (225, 775), (230, 720),
+                          (300, 560), (490, 250)], fit=True, tip=(245, 765)),
+    'item_sheep': dict(out=[(150, 120), (270, 130), (430, 250), (640, 450), (690, 600), (670, 730), (580, 800),
+                            (580, 870), (450, 870), (370, 760), (270, 700), (170, 700), (50, 650), (50, 520),
+                            (110, 450), (150, 300)], fit=True, turn=False),
 }
-HAND_SCALE = 0.16                # stage pixels to each of the 750 x 1000 photo's
-HAND_LIGHT = 0.62                # the hallway's dark: the hand's lit about as dimly
+TILE = (52, 40)                  # a weapon's picture in the menu
+LIGHT = 0.62                     # the hallway's dark: what's in it is lit about as dimly
+TILE_LIGHT = 1.0                 # the menu's pictures, brighter
+PAD = 40                         # sleeves run on past the photo's edge, off the screen
 
 
 def data_url(a):
@@ -86,35 +118,84 @@ def face_palette():
     return np.unique(np.concatenate(cols), axis=0).astype(np.float32)
 
 
-def hand(name, pal):
-    im = np.asarray(Image.open(os.path.join(SRC, f'hand_{name}.jpg')).convert('RGB').resize((750, 1000), Image.LANCZOS))
+def cut(name):
+    """The photo (at 750 x 1000) and a mask of what's cut out of it."""
+    c = CUTS[name]
+    im = np.asarray(Image.open(os.path.join(SRC, f'{name}.jpg')).convert('RGB').resize((750, 1000), Image.LANCZOS))
     inside = np.zeros(im.shape[:2], np.uint8)
-    cv2.fillPoly(inside, [np.int32(HANDS[name])], 1)
-    b = cv2.cvtColor(im, cv2.COLOR_RGB2LAB)[..., 2].astype(int) - 128
-    blue = b < -3                          # the jeans and the seat
-    m = np.full(im.shape[:2], cv2.GC_BGD, np.uint8)
-    m[inside == 1] = cv2.GC_PR_FGD
-    m[(inside == 1) & blue] = cv2.GC_BGD
-    core = cv2.erode(inside, np.ones((41, 41), np.uint8))
-    m[(core == 1) & ~blue & (b > 8)] = cv2.GC_FGD
-    cv2.grabCut(im[..., ::-1].copy(), m, None, np.zeros((1, 65)), np.zeros((1, 65)), 6, cv2.GC_INIT_WITH_MASK)
+    cv2.fillPoly(inside, [np.int32(c['out'])], 1)
+    m = np.where(inside == 1, cv2.GC_PR_FGD, cv2.GC_BGD).astype(np.uint8)
+    if c.get('jeans'):
+        b = cv2.cvtColor(im, cv2.COLOR_RGB2LAB)[..., 2].astype(int) - 128
+        m[(inside == 1) & (b < -3)] = cv2.GC_BGD          # the jeans and the seat
+        core = cv2.erode(inside, np.ones((41, 41), np.uint8))
+        m[(core == 1) & (b > 8)] = cv2.GC_FGD
+    for poly in c.get('sure', []):
+        sure = np.zeros(im.shape[:2], np.uint8)
+        cv2.fillPoly(sure, [np.int32(poly)], 1)
+        m[cv2.erode(sure, np.ones((5, 5), np.uint8)) == 1] = cv2.GC_FGD
+    cv2.grabCut(im[..., ::-1].copy(), m, None, np.zeros((1, 65)), np.zeros((1, 65)), 8, cv2.GC_INIT_WITH_MASK)
     fg = ((m == cv2.GC_FGD) | (m == cv2.GC_PR_FGD)).astype(np.uint8)
     fg = cv2.morphologyEx(fg, cv2.MORPH_OPEN, np.ones((5, 5), np.uint8))
     n, lab, stats, _ = cv2.connectedComponentsWithStats(fg, 8)
-    fg = (lab == 1 + np.argmax(stats[1:, cv2.CC_STAT_AREA])).astype(np.float32)
-    ys, xs = np.nonzero(fg)
+    return im, (lab == 1 + np.argmax(stats[1:, cv2.CC_STAT_AREA])).astype(np.float32)
+
+
+def turn(im, fg, tip):
+    """Turns a long thing (the knife, the pen) to lie along its square's diagonal, its tip (a point
+    in the photo) at the top right."""
+    ys, xs = np.nonzero(fg > 0.5)
+    pts = np.float32(np.stack([xs, ys], 1))
+    mean = pts.mean(0)
+    _, _, vt = np.linalg.svd(pts - mean, full_matrices=False)
+    angle = np.degrees(np.arctan2(vt[0][1], vt[0][0]))   # its long axis
+    want = -np.degrees(np.arctan2(TILE[1], TILE[0]))     # up and to the right
+    rot = angle - want
+    M = cv2.getRotationMatrix2D((float(mean[0]), float(mean[1])), rot, 1.0)
+    big = (1400, 1400)
+    M[:, 2] += (big[0] / 2 - mean[0], big[1] / 2 - mean[1])
+    im = cv2.warpAffine(im, M, big, flags=cv2.INTER_LINEAR, borderValue=(0, 0, 0))
+    fg = cv2.warpAffine(fg, M, big, flags=cv2.INTER_LINEAR, borderValue=0)
+    tx = M[0, 0] * tip[0] + M[0, 1] * tip[1] + M[0, 2]
+    if tx < big[0] / 2:                                  # the tip ended up bottom left: turn it round
+        im, fg = im[::-1, ::-1].copy(), fg[::-1, ::-1].copy()
+    return im, fg
+
+
+def sprite(im, fg, size, light, pal, edge=True):
+    """Shrinks a cut-out to `size` (w, h) and puts it through the faces' filter and palette."""
+    ys, xs = np.nonzero(fg > 0.5)
     x0, x1, y0, y1 = xs.min(), xs.max() + 1, ys.min(), ys.max() + 1
-    w, h = round((x1 - x0) * HAND_SCALE), round((y1 - y0) * HAND_SCALE)
-    small = cv2.resize(im[y0:y1, x0:x1], (w, h), interpolation=cv2.INTER_AREA).astype(np.float32)
-    alpha = cv2.resize(fg[y0:y1, x0:x1], (w, h), interpolation=cv2.INTER_AREA) > 0.5
+    small = cv2.resize(im[y0:y1, x0:x1], size, interpolation=cv2.INTER_AREA).astype(np.float32)
+    alpha = cv2.resize(fg[y0:y1, x0:x1], size, interpolation=cv2.INTER_AREA) > 0.5
     blur = cv2.GaussianBlur(small, (0, 0), 1.0)
     small = (small + (small - blur) * 0.6).clip(0, 255)
-    rgb = quantise(warm(small) * 255 * HAND_LIGHT, pal)
-    # a dark edge, one pixel, so the hand reads against the hallway
-    edge = alpha & ~cv2.erode(alpha.astype(np.uint8), np.ones((3, 3), np.uint8)).astype(bool)
-    dark = pal[np.argmin(pal.sum(1))].astype(np.uint8)
-    rgb[edge] = (rgb[edge] * 0.45 + dark * 0.55).astype(np.uint8)
+    rgb = quantise(warm(small) * 255 * light, pal)
+    if edge:
+        # a dark edge, one pixel, so it reads against the hallway
+        rim = alpha & ~cv2.erode(alpha.astype(np.uint8), np.ones((3, 3), np.uint8)).astype(bool)
+        dark = pal[np.argmin(pal.sum(1))].astype(np.uint8)
+        rgb[rim] = (rgb[rim] * 0.45 + dark * 0.55).astype(np.uint8)
+    rgb[~alpha] = 0
     return np.dstack([rgb, alpha.astype(np.uint8) * 255])
+
+
+def make(name, pal):
+    c = CUTS[name]
+    im, fg = cut(name)
+    if c.get('fit'):
+        if c.get('turn', True):
+            im, fg = turn(im, fg, c['tip'])
+        ys, xs = np.nonzero(fg > 0.5)
+        k = min(TILE[0] / np.ptp(xs), TILE[1] / np.ptp(ys))
+        size = (max(1, round(np.ptp(xs) * k)), max(1, round(np.ptp(ys) * k)))
+        return sprite(im, fg, size, TILE_LIGHT, pal)
+    ys, xs = np.nonzero(fg > 0.5)
+    size = (round(np.ptp(xs) * c['scale']), round(np.ptp(ys) * c['scale']))
+    a = sprite(im, fg, size, c.get('light', LIGHT), pal)
+    # where the sleeve was cut by the photo's edge (right, bottom), carry it on, so a lunge never
+    # shows the cut
+    return np.pad(a, ((0, PAD), (0, PAD), (0, 0)), mode='edge')
 
 
 if __name__ == '__main__':
@@ -122,11 +203,18 @@ if __name__ == '__main__':
     images = {'bg': data_url(hallway())}
     for n in ('neutral', 'hit', 'low'):
         images[f'face_{n}'] = data_url(np.asarray(Image.open(os.path.join(SRC, f'portrait_{n}.png')).convert('RGB')))
-    for n in HANDS:
-        rgba = hand(n, pal)
-        images[f'hand_{n}'] = data_url(rgba)
-        Image.fromarray(rgba).save(os.path.join(SRC, f'sprite_hand_{n}.png'))
-        print(f'hand_{n}: {rgba.shape[1]} x {rgba.shape[0]}')
+    for n in CUTS:
+        rgba = make(n, pal)
+        images[n] = data_url(rgba)
+        Image.fromarray(rgba).save(os.path.join(SRC, f'sprite_{n}.png'))
+        print(f'{n}: {rgba.shape[1]} x {rgba.shape[0]}')
+    # FIST's picture in the menu: the open hand, brighter, made to fit
+    im, fg = cut('hand_open')
+    ys, xs = np.nonzero(fg > 0.5)
+    k = min(TILE[0] / np.ptp(xs), TILE[1] / np.ptp(ys))
+    tile = sprite(im, fg, (round(np.ptp(xs) * k), round(np.ptp(ys) * k)), TILE_LIGHT, pal)
+    images['item_fist'] = data_url(tile)
+    Image.fromarray(tile).save(os.path.join(SRC, 'sprite_item_fist.png'))
     with open(OUT, 'w') as f:
         f.write('// Made by horror/tools/make_images.py from the photos (not in the repo).\n')
         f.write('window.IMAGES = ' + json.dumps(images, indent=1) + ';\n')

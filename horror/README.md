@@ -19,29 +19,33 @@ Everything is drawn on one 320 x 400 canvas and scaled up without smoothing, tex
   - **VITALS**: a heart monitor sweeping a steady heartbeat, the BPM (72) and HP in segments.
     (`window.FIGHT_STATE.bpm` and `.hp` drive them, for when hits speed it up and low health
     slows it down.)
-  - **FIGHT / RUN / REASON**. FIGHT slides a menu up on that side: KNIFE, PENCIL, FIST, SHEEP
-    PLUSH (little placeholder pictures until the real ones are in). Pick one and the hand opens,
-    reaches for it, takes it, and lunges at the door; pick FIST and it opens and clenches, then
-    lunges. RUN and REASON only say something, for now.
+  - **FIGHT / RUN / REASON**. FIGHT opens the hand and lays the weapons out on that side, as
+    their photos: KNIFE, PEN, FIST (the open hand) and SHEEP PLUSH. Pick FIST and the hand
+    clenches. Pick a weapon and the hand reaches for it, takes it, and comes back holding it (the
+    photo of the hand holding it). Then it lunges at the door. It keeps hold of the weapon until
+    FIGHT is picked again. RUN and REASON only say something, for now.
   - **The face**, bottom centre, in a small border.
   - **What's happening**, typed out on the right.
 
 | Action | Keys | Mouse / touch |
 | --- | --- | --- |
-| Move | Up / Down, W / S | Hover |
+| Move | Arrows, WASD (left / right in the weapons) | Hover |
 | Choose | Z, Enter, Space | Click / tap |
 | Back | X, Esc, Backspace | BACK, or tap outside the menu |
 | Skip text | Z while it types | Tap |
 | Try the faces | 1 neutral, 2 hit, 3 low health | |
 
-## The hallway and the hand
+## The hallway, the hand and the weapons
 
-The photos aren't in the repo: put `hallway.jpg`, `hand_open.jpg` and `hand_fist.jpg` in
-`horror/assets/source/`, make the faces (below), then `python3 horror/tools/make_images.py`, which
-writes `horror/js/images.js`. The hallway is shrunk to the stage, toned with the faces' warm ramp
-(keeping more of its own colour), darkened, vignetted and given 40 colours. Each hand is cut out
-with its sleeve (GrabCut, from a rough outline in the tool), shrunk, dimmed to the hallway's
-light, and put through the faces' filter and palette.
+The photos aren't in the repo: put `hallway.jpg`, `hand_open.jpg`, `hand_fist.jpg`,
+`hold_knife.jpg`, `hold_pen.jpg`, `hold_sheep.jpg`, `item_knife.jpg`, `item_pen.jpg` and
+`item_sheep.jpg` in `horror/assets/source/`, make the faces (below), then
+`python3 horror/tools/make_images.py`, which writes `horror/js/images.js`. The hallway is shrunk to
+the stage, toned with the faces' warm ramp (keeping more of its own colour), darkened, vignetted
+and given 40 colours. Everything else is cut out (GrabCut, from rough outlines in the tool, and
+outlines of the parts as dark as what's behind them: the knife's blade, the plush, the pen),
+shrunk, dimmed to the hallway's light (the menu's pictures less so), and put through the faces'
+filter and palette. The knife and the pen are turned to lie across their squares, tip up.
 
 ## The player's face
 

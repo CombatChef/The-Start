@@ -13,7 +13,11 @@ From horror/assets/source/ (the photos aren't in the repo: put them there first)
   item_knife.jpg, item_pen.jpg, item_sheep.jpg
                             -> each weapon on its own, for the FIGHT menu (the open hand is FIST's)
   portrait_*.png            -> the faces (from make_faces.py), as they are
-Everything cut out goes through the faces' warm filter and palette.
+  creature_peek.png         -> the creature leaning out from behind a wall: turned round, it leans out
+                               from behind the open door, on the left
+  creature_stand.png        -> the creature standing, at three sizes, for as it comes down the hall
+Everything cut out of a photo goes through the faces' warm filter and palette; the creature, through
+the hallway's own (it's in the hallway, lit by its light), with its edges dithered into it.
 """
 import base64
 import io
@@ -109,7 +113,92 @@ def hallway():
     toned *= (1 - 0.55 * np.clip(r, 0, 1.4) / 1.4)[..., None]
     out = (toned.clip(0, 1) * 255)
     pal = kmeans_palette(out.reshape(-1, 3), BG_COLOURS)
-    return quantise(out, pal)
+    return quantise(out, pal), pal
+
+
+def grade(a, light=1.0):
+    """The hallway's look (without its vignette), for something standing in it."""
+    f = a / 255
+    toned = warm(a)
+    toned = toned * (1 - BG_KEEP) + (f * 0.85 + toned * 0.15) * BG_KEEP
+    return ((toned ** BG_GAMMA) * BG_DIM * light).clip(0, 1) * 255
+
+
+# ---- the creature ------------------------------------------------------------------------
+# From two frames of tape, in black and white. Not cut with a hard edge: it shows where it's darker
+# than the wall behind it (the wall found by closing up everything darker and thinner than
+# `wall`), so its edges and thin limbs fade into the hallway; plus outlines (photo pixels) of what
+# is surely it (the pale face, and the hunched mass that's as dark as the ceiling behind it), and
+# a rough outline of where it is at all.
+CREATURE = {
+    'peek': dict(file='creature_peek.png', crop=(760, 55, 1165, 868), wall=301, flip=True,
+                 out=[(810, 150), (870, 110), (1010, 75), (1165, 60), (1165, 900), (760, 900), (760, 880),
+                      (960, 620), (990, 390), (930, 370), (820, 310), (800, 230)],
+                 sure=[[(830, 170), (920, 148), (990, 205), (1012, 320), (985, 362), (900, 345), (833, 282)]]),
+    'stand': dict(file='creature_stand.png', crop=(700, 30, 1100, 885), wall=121, flip=False,
+                  out=[(730, 35), (850, 35), (970, 80), (1020, 220), (1060, 470), (1090, 580), (1090, 680),
+                       (1085, 885), (975, 885), (975, 828), (845, 828), (845, 885), (725, 885), (740, 680), (730, 540), (760, 320), (740, 170)],
+                  sure=[[(745, 50), (800, 40), (830, 80), (825, 130), (790, 145), (750, 120)]]),
+}
+# Each size it's drawn at (its height on the stage) and how lit it is there.
+CREATURE_SIZES = {'peek': [(170, 1.0)], 'stand': [(200, 1.0), (300, 1.08), (520, 1.15)]}
+TAPE_WHITE = 55                  # the tapes are dark: their brightest (the face, the eyes) is about this
+BAYER = np.float32([[0, 8, 2, 10], [12, 4, 14, 6], [3, 11, 1, 9], [15, 7, 13, 5]]) / 16 + 1 / 32
+
+
+def creature_matte(name):
+    c = CREATURE[name]
+    a = np.asarray(Image.open(os.path.join(SRC, c['file'])).convert('RGB')).astype(np.float32)
+    L = a.mean(2)
+    # the tape's streaks: rows of pixels much brighter than those above and below them
+    med = cv2.medianBlur(L.astype(np.uint8), 5).astype(np.float32)
+    vert = cv2.blur(L, (1, 9))
+    streak = (L - vert > 25) | (L - med > 35)
+    streak = cv2.dilate(streak.astype(np.uint8), np.ones((3, 5), np.uint8))
+    L = cv2.inpaint(L.clip(0, 255).astype(np.uint8), streak, 4, cv2.INPAINT_TELEA).astype(np.float32)
+    Lm = cv2.medianBlur(L.astype(np.uint8), 7).astype(np.float32)
+    k = cv2.getStructuringElement(cv2.MORPH_RECT, (c['wall'], c['wall']))
+    wall = cv2.GaussianBlur(cv2.morphologyEx(Lm, cv2.MORPH_CLOSE, k), (0, 0), 15)
+    alpha = ((wall - Lm - 3) / np.maximum(wall - 6, 8)).clip(0, 1)
+    alpha = (alpha * 1.6).clip(0, 1)
+    region = np.zeros(L.shape, np.uint8)
+    cv2.fillPoly(region, [np.int32(c['out'])], 1)
+    alpha *= cv2.GaussianBlur(region.astype(np.float32), (0, 0), 6)
+    for poly in c['sure']:
+        m = np.zeros(L.shape, np.uint8)
+        cv2.fillPoly(m, [np.int32(poly)], 1)
+        alpha = np.maximum(alpha, cv2.GaussianBlur(m.astype(np.float32), (0, 0), 3))
+    alpha = cv2.GaussianBlur(alpha, (0, 0), 1.5)
+    # firm it up: a quick falloff at its edge, no specks of wall, nothing loose around it
+    alpha = ((alpha - 0.3) / 0.3).clip(0, 1)
+    n, lab, stats, _ = cv2.connectedComponentsWithStats((alpha > 0.5).astype(np.uint8), 8)
+    big = np.zeros(n, bool)
+    big[1:] = stats[1:, cv2.CC_STAT_AREA] >= 0.05 * stats[1:, cv2.CC_STAT_AREA].max()
+    near = cv2.dilate(big[lab].astype(np.uint8), np.ones((9, 9), np.uint8)).astype(np.float32)
+    alpha *= cv2.GaussianBlur(near, (0, 0), 2)
+    # the tape's levels, up to the hallway's (it's dark, but its face and eyes catch the light)
+    L = 255 * (L / TAPE_WHITE).clip(0, 1) ** 1.2
+    x0, y0, x1, y1 = c['crop']
+    L, alpha = L[y0:y1, x0:x1], alpha[y0:y1, x0:x1]
+    if c['flip']:
+        L, alpha = L[:, ::-1].copy(), alpha[:, ::-1].copy()
+    return L, alpha
+
+
+def creature_sprite(L, alpha, height, light, pal):
+    h0, w0 = L.shape
+    size = (max(1, round(w0 * height / h0)), height)
+    asmall = cv2.resize(alpha, size, interpolation=cv2.INTER_AREA)
+    # its own brightness, where it is (not the wall's showing through its edges)
+    lw = cv2.resize(L * alpha, size, interpolation=cv2.INTER_AREA) / np.maximum(asmall, 1e-3)
+    lw = np.where(asmall > 0.02, lw, 0)
+    blur = cv2.GaussianBlur(lw, (0, 0), 1.0)
+    lw = (lw + (lw - blur) * 0.5).clip(0, 255)
+    rgb = quantise(grade(np.repeat(lw[..., None], 3, 2), light), pal)
+    # the edges dithered into the hallway: on or off, never smooth
+    yy, xx = np.mgrid[0:size[1], 0:size[0]]
+    on = asmall > BAYER[yy % 4, xx % 4]
+    return np.dstack([rgb, on.astype(np.uint8) * 255])
 
 
 def face_palette():
@@ -200,7 +289,16 @@ def make(name, pal):
 
 if __name__ == '__main__':
     pal = face_palette()
-    images = {'bg': data_url(hallway())}
+    bg, bg_pal = hallway()
+    images = {'bg': data_url(bg)}
+    for name, sizes in CREATURE_SIZES.items():
+        L, alpha = creature_matte(name)
+        for i, (height, light) in enumerate(sizes):
+            rgba = creature_sprite(L, alpha, height, light, bg_pal)
+            key = f'creature_{name}' + (str(i) if len(sizes) > 1 else '')
+            images[key] = data_url(rgba)
+            Image.fromarray(rgba).save(os.path.join(SRC, f'sprite_{key}.png'))
+            print(f'{key}: {rgba.shape[1]} x {rgba.shape[0]}')
     for n in ('neutral', 'hit', 'low'):
         images[f'face_{n}'] = data_url(np.asarray(Image.open(os.path.join(SRC, f'portrait_{n}.png')).convert('RGB')))
     for n in CUTS:

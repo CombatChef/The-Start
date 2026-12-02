@@ -70,6 +70,7 @@
     bpm: 72,
     menuY: MENU.shut,
     held: null, // the weapon in the hand (its index), once taken
+    dark: 0, // the lights going out, between turns
     shake: 0,
     flash: 0,
     flicker: 0,
@@ -426,9 +427,97 @@
     }
   }
 
-  // ---- the turn (placeholders until the monster's in) ------------------------------------
+  // ---- the creature ---------------------------------------------------------------------
+  // Where it is, step by step down the hall: leaning out from behind the open door (cut off by
+  // the door's edge, so it's behind it), then standing in the hall, closer, then right there.
+  // `feet`: where its feet are (the middle of them); `top`: where its top left is; `aim`: where a
+  // lunge goes.
+  const STEPS = [
+    { pic: 'creature_peek', top: { x: 110, y: 74 }, door: 114, aim: { x: 140, y: 112 } },
+    { pic: 'creature_stand0', feet: { x: 184, y: 268 }, aim: { x: 175, y: 130 },
+      says: 'It steps out from behind the door.' },
+    { pic: 'creature_stand1', feet: { x: 176, y: 350 }, aim: { x: 170, y: 150 }, says: 'It\'s closer.' },
+    { pic: 'creature_stand2', top: { x: 44, y: 2 }, aim: { x: 160, y: 120 }, says: 'It\'s right in front of you.' },
+  ];
+  const creature = { step: 0, out: 1, twitch: 0, hit: 0, nextHide: 6 };
+  state.creature = creature;
+
+  function stepCreature(dt) {
+    creature.hit = Math.max(0, creature.hit - dt);
+    creature.twitch = Math.max(0, creature.twitch - dt);
+    if (Math.random() < dt * 0.35) creature.twitch = 0.07;
+    if (creature.step === 0 && state.mode !== 'busy') {
+      // now and then it slips back behind the door, and leans out again
+      creature.nextHide -= dt;
+      if (creature.nextHide <= 0) {
+        creature.nextHide = 7 + Math.random() * 6;
+        tween(creature, { out: 0 }, 450, ease.in).then(() => wait(1200 + Math.random() * 1500))
+          .then(() => tween(creature, { out: 1 }, 1100, ease.inOut));
+      }
+    }
+  }
+
+  // a shadow on the floor, in dithered pixels
+  function floorShadow(cx, cy, rx, ry) {
+    const B = [[0, 8, 2, 10], [12, 4, 14, 6], [3, 11, 1, 9], [15, 7, 13, 5]];
+    ctx.fillStyle = '#050201';
+    for (let y = -ry; y <= ry; y++) {
+      for (let x = -rx; x <= rx; x++) {
+        const d = (x / rx) ** 2 + (y / ry) ** 2;
+        if (d > 1) continue;
+        const px = Math.round(cx + x);
+        const py = Math.round(cy + y);
+        if ((1 - d) * 0.85 > (B[py & 3][px & 3] + 0.5) / 16) ctx.fillRect(px, py, 1, 1);
+      }
+    }
+  }
+
+  function drawCreature(dx, dy) {
+    const st = STEPS[creature.step];
+    const im = pics[st.pic];
+    if (!im || !im.width) return;
+    const jit = creature.hit > 0 ? Math.round((Math.random() * 2 - 1) * 2) : creature.twitch > 0 ? 1 : 0;
+    const breathe = Math.round(Math.sin(now * 1.3) * 1);
+    let x;
+    let y;
+    if (st.feet) {
+      x = st.feet.x - Math.round(im.width / 2);
+      y = st.feet.y - im.height;
+      floorShadow(st.feet.x + dx, st.feet.y - 1 + dy, Math.round(im.width * 0.42), Math.max(2, Math.round(im.height / 60)));
+    } else {
+      x = st.top.x;
+      y = st.top.y;
+    }
+    if (st.door) x -= Math.round((1 - creature.out) * (im.width - 6)); // behind the door
+    ctx.save();
+    if (st.door) {
+      ctx.beginPath();
+      ctx.rect(st.door + dx, 0, W, RAIL);
+      ctx.clip();
+    }
+    ctx.drawImage(im, x + dx + jit, y + dy + (st.feet ? 0 : breathe));
+    ctx.restore();
+  }
+
+  // After your turn: the lights go out, and when they come back it's closer.
+  async function creatureTurn(stay) {
+    if (stay || creature.step >= STEPS.length - 1) {
+      if (!stay) await say('It\'s watching you.');
+      return;
+    }
+    await tween(state, { dark: 0.94 }, 140, ease.in);
+    await wait(380);
+    creature.step++;
+    creature.out = 1;
+    shake(1);
+    await tween(state, { dark: 0 }, 420, ease.out);
+    await say(STEPS[creature.step].says);
+  }
+
+  // ---- the turn --------------------------------------------------------------------------
   function shake(px) { state.shake = Math.max(state.shake, px); }
   function flash(v) { state.flash = Math.max(state.flash, v); }
+  const SHRUGS = ['It doesn\'t flinch.', 'It tilts its head at you.', 'It makes no sound at all.'];
 
   async function useItem(i) {
     const item = ITEMS[i];
@@ -455,18 +544,23 @@
       await say(item.took);
       await wait(250);
     }
-    // the attack: a lunge at the door
+    // the attack: a lunge at it
     const home = rest(hand.sprite);
-    const far = hand.sprite === 'fist' ? { x: 150, y: 190, rot: -0.18, scale: 1.35 } : { x: home.x - 70, y: home.y - 60, rot: -0.15, scale: 1.2 };
+    const aim = STEPS[creature.step].aim;
+    const k = hand.sprite === 'fist' ? 0.8 : 0.4;
+    const far = { x: home.x + (aim.x - home.x) * k, y: home.y + (aim.y - home.y) * k, rot: -0.16, scale: hand.sprite === 'fist' ? 1.35 : 1.2 };
     await tween(hand, far, 150, ease.in);
     shake(4);
     flash(0.35);
+    creature.hit = 0.25;
     say(item.hit);
     await wait(120);
     await tween(hand, { ...home, rot: 0, scale: 1 }, 320, ease.inOut);
     await waitForMessage();
+    await wait(450);
+    await say(SHRUGS[Math.floor(Math.random() * SHRUGS.length)]);
     await wait(500);
-    await say('Nothing is there. Yet.');
+    await creatureTurn();
     state.mode = 'main';
   }
 
@@ -491,10 +585,15 @@
     if (what === 'RUN') {
       shake(1);
       await say('Your legs won\'t move.');
+      await wait(400);
+      await creatureTurn();
     } else {
-      await say('You call out down the hall. The breathing stops.');
+      // talking to it holds it where it is, for a turn
+      await say('You talk to it, slowly. It stops, and listens.');
+      await wait(400);
+      await creatureTurn(true);
     }
-    await wait(300);
+    await wait(200);
     state.mode = 'main';
   }
 
@@ -530,6 +629,8 @@
     else if (k === '1') state.face = 'neutral';
     else if (k === '2') state.face = 'hit';
     else if (k === '3') state.face = 'low';
+    else if (k === '4') creature.step = Math.min(STEPS.length - 1, creature.step + 1);
+    else if (k === '5') creature.step = Math.max(0, creature.step - 1);
     else return;
     e.preventDefault();
   });
@@ -677,6 +778,7 @@
     frame.last = t;
     now = t / 1000;
     stepTweens(dt);
+    stepCreature(dt);
     stepEcg(dt);
     stepMessage(dt);
     state.shake = Math.max(0, state.shake - dt * 18);
@@ -697,6 +799,7 @@
     ctx.fillStyle = '#000';
     ctx.fillRect(0, 0, W, H);
     if (pics.bg && pics.bg.width) ctx.drawImage(pics.bg, dx, dy);
+    drawCreature(dx, dy);
     if (state.flicker > 0) {
       ctx.fillStyle = `rgba(0,0,0,${state.flicker > 0.06 ? 0.45 : 0.25})`;
       ctx.fillRect(0, 0, W, RAIL);
@@ -714,6 +817,10 @@
       ctx.drawImage(canvas, 0, ty, W, 2, 2 + Math.floor(Math.random() * 4), ty, W, 2);
     }
 
+    if (state.dark > 0) {
+      ctx.fillStyle = `rgba(3,1,0,${state.dark.toFixed(2)})`;
+      ctx.fillRect(0, 0, W, RAIL);
+    }
     drawMenu();
     drawHand(dx, dy);
     drawHud();
@@ -744,7 +851,7 @@
     tabs = { vitals: makeTab('VITALS'), back: makeTab('BACK') };
     strip = makeStrip();
     makeStatic();
-    say('Something is breathing behind the door.');
+    say('Something is watching from behind the door.');
     requestAnimationFrame(frame);
   }
   function wait0(ms) { return new Promise((ok) => setTimeout(ok, ms)); }

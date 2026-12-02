@@ -49,3 +49,4 @@ horror/dist/
 __pycache__/
 horror/assets/source/hold_*.jpg
 horror/assets/source/item_*.jpg
+horror/assets/source/creature_*.png

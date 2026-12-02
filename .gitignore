@@ -46,3 +46,4 @@ horror/assets/source/hand_*.jpg
 horror/assets/source/sprite_*.png
 horror/js/images.js
 horror/dist/
+__pycache__/

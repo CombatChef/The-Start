@@ -13,7 +13,7 @@ From horror/assets/source/ (the photos aren't in the repo: put them there first)
   item_knife.jpg, item_pen.jpg, item_sheep.jpg
                             -> each weapon on its own, for the FIGHT menu (the open hand is FIST's)
   portrait_*.png            -> the faces (from make_faces.py), as they are
-  (the creature: none yet; see CREATURE)
+  creature_group.png        -> the creature: a group of them, standing in the kitchen (see CREATURE)
 Everything cut out of a photo goes through the faces' warm filter and palette; the creature, through
 the room's own (it's in the room, lit by its light), with its edges dithered into it.
 """
@@ -129,55 +129,28 @@ def grade(a, light=1.0):
 
 
 # ---- the creature ------------------------------------------------------------------------
-# The creature, when there is one: cut from its pictures without a hard edge. It shows where it's
-# darker than the wall behind it (the wall found by closing up everything darker and thinner than
-# `wall`), so its edges and thin limbs fade into the room; plus outlines (picture pixels) of what
-# is surely it (`sure`), and a rough outline of where it is at all (`out`). E.g.
-#   'stand': dict(file='creature_stand.png', crop=(x0, y0, x1, y1), wall=121, flip=False,
-#                 out=[(x, y), ...], sure=[[(x, y), ...]]),
-CREATURE = {}
-# Each size it's drawn at (its height on the stage) and how lit it is there, e.g. 'stand': [(200, 1.0)].
-CREATURE_SIZES = {}
-TAPE_WHITE = 55                  # the tapes are dark: their brightest (the face, the eyes) is about this
+# The group: a picture with its own transparent background (black figures, white faces, a soft
+# dark glow around them). It stands in the kitchen in the light the room has, so it's put through
+# the room's look and palette, its edges and glow dithered into the room.
+CREATURE = dict(file='creature_group.png',
+                height=140,     # on the stage: the gap between the counters, in front of the back door
+                light=0.78,     # its faces catch a little of the light, no more
+                glow=0.18,      # how much of the dark glow around it is kept
+                floor=0.6)      # how lit its lowest parts are (down in the shadow by the floor)
 BAYER = np.float32([[0, 8, 2, 10], [12, 4, 14, 6], [3, 11, 1, 9], [15, 7, 13, 5]]) / 16 + 1 / 32
 
 
-def creature_matte(name):
-    c = CREATURE[name]
-    a = np.asarray(Image.open(os.path.join(SRC, c['file'])).convert('RGB')).astype(np.float32)
-    L = a.mean(2)
-    # the tape's streaks: rows of pixels much brighter than those above and below them
-    med = cv2.medianBlur(L.astype(np.uint8), 5).astype(np.float32)
-    vert = cv2.blur(L, (1, 9))
-    streak = (L - vert > 25) | (L - med > 35)
-    streak = cv2.dilate(streak.astype(np.uint8), np.ones((3, 5), np.uint8))
-    L = cv2.inpaint(L.clip(0, 255).astype(np.uint8), streak, 4, cv2.INPAINT_TELEA).astype(np.float32)
-    Lm = cv2.medianBlur(L.astype(np.uint8), 7).astype(np.float32)
-    k = cv2.getStructuringElement(cv2.MORPH_RECT, (c['wall'], c['wall']))
-    wall = cv2.GaussianBlur(cv2.morphologyEx(Lm, cv2.MORPH_CLOSE, k), (0, 0), 15)
-    alpha = ((wall - Lm - 3) / np.maximum(wall - 6, 8)).clip(0, 1)
-    alpha = (alpha * 1.6).clip(0, 1)
-    region = np.zeros(L.shape, np.uint8)
-    cv2.fillPoly(region, [np.int32(c['out'])], 1)
-    alpha *= cv2.GaussianBlur(region.astype(np.float32), (0, 0), 6)
-    for poly in c['sure']:
-        m = np.zeros(L.shape, np.uint8)
-        cv2.fillPoly(m, [np.int32(poly)], 1)
-        alpha = np.maximum(alpha, cv2.GaussianBlur(m.astype(np.float32), (0, 0), 3))
-    alpha = cv2.GaussianBlur(alpha, (0, 0), 1.5)
-    # firm it up: a quick falloff at its edge, no specks of wall, nothing loose around it
-    alpha = ((alpha - 0.3) / 0.3).clip(0, 1)
-    n, lab, stats, _ = cv2.connectedComponentsWithStats((alpha > 0.5).astype(np.uint8), 8)
-    big = np.zeros(n, bool)
-    big[1:] = stats[1:, cv2.CC_STAT_AREA] >= 0.05 * stats[1:, cv2.CC_STAT_AREA].max()
-    near = cv2.dilate(big[lab].astype(np.uint8), np.ones((9, 9), np.uint8)).astype(np.float32)
-    alpha *= cv2.GaussianBlur(near, (0, 0), 2)
-    # the tape's levels, up to the hallway's (it's dark, but its face and eyes catch the light)
-    L = 255 * (L / TAPE_WHITE).clip(0, 1) ** 1.2
-    x0, y0, x1, y1 = c['crop']
-    L, alpha = L[y0:y1, x0:x1], alpha[y0:y1, x0:x1]
-    if c['flip']:
-        L, alpha = L[:, ::-1].copy(), alpha[:, ::-1].copy()
+def creature_matte():
+    c = CREATURE
+    a = np.asarray(Image.open(os.path.join(SRC, c['file'])).convert('RGBA')).astype(np.float32)
+    alpha = a[..., 3] / 255
+    ys, xs = np.nonzero(alpha > 0.5)
+    a, alpha = a[ys.min():ys.max() + 1, xs.min():xs.max() + 1], alpha[ys.min():ys.max() + 1, xs.min():xs.max() + 1]
+    alpha = ((alpha - c['glow']) / (1 - c['glow'])).clip(0, 1)
+    L = a[..., :3].mean(2)
+    # darker toward the floor
+    t = np.linspace(0, 1, L.shape[0])[:, None]
+    L = L * (1 - (1 - c['floor']) * t ** 1.5)
     return L, alpha
 
 
@@ -306,14 +279,11 @@ if __name__ == '__main__':
     pal = face_palette()
     bg, bg_pal = room()
     images = {'bg': data_url(bg)}
-    for name, sizes in CREATURE_SIZES.items():
-        L, alpha = creature_matte(name)
-        for i, (height, light) in enumerate(sizes):
-            rgba = creature_sprite(L, alpha, height, light, bg_pal)
-            key = f'creature_{name}' + (str(i) if len(sizes) > 1 else '')
-            images[key] = data_url(rgba)
-            Image.fromarray(rgba).save(os.path.join(SRC, f'sprite_{key}.png'))
-            print(f'{key}: {rgba.shape[1]} x {rgba.shape[0]}')
+    L, alpha = creature_matte()
+    rgba = creature_sprite(L, alpha, CREATURE['height'], CREATURE['light'], bg_pal)
+    images['creature_group'] = data_url(rgba)
+    Image.fromarray(rgba).save(os.path.join(SRC, 'sprite_creature_group.png'))
+    print(f'creature_group: {rgba.shape[1]} x {rgba.shape[0]}')
     for n in ('neutral', 'hit', 'low'):
         images[f'face_{n}'] = data_url(np.asarray(Image.open(os.path.join(SRC, f'portrait_{n}.png')).convert('RGB')))
     for n in CUTS:

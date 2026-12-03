@@ -1,7 +1,8 @@
 # Horror fight (work in progress)
 
 A turn-based fight with horror in it: mostly pixels, with some real-looking parts. The kitchen at
-home at night, dimmed and warmed, with static on it. Something is in it (the creature: not in yet).
+home at night, dimmed and warmed, with static on it. A group of creatures stands in it, in front of
+the back door.
 
 Open `index.html` (after making its art: see below), or build it into one file with
 `node horror/tools/build.js` (writes `horror/dist/index.html`, with the art and font inside it).
@@ -13,25 +14,34 @@ Everything is drawn on one 320 x 400 canvas and scaled up without smoothing, tex
 
 - **The kitchen** fills the screen. Static runs over it, a band rolls down it, a row of it slips
   now and then, and the lights dip every few seconds.
-- **The creature**: none yet. The turn is ready for it: after yours, the lights go out, and when
-  they come back it's a step closer (`STEPS` in `js/main.js`). RUN won't stop it; REASON holds it
-  where it is for a turn. Its pictures are cut and lit by `make_images.py` (`CREATURE`).
+- **The creatures**: a group of them, standing on the floor in the gap between the counters, in
+  front of the stove and the back door and behind nothing nearer. They breathe, swaying a little
+  from their feet, and sway more when something you do sways them. They have health and a sway
+  meter, both hidden from you (only hinted at in what the message box says):
+  - **Health** (100): the KITCHEN KNIFE (20 to 26 a hit) and the PEN (11 to 15) wear it down; the
+    FIST does nothing. At 0 they're **weak**, and you can run (the next section: coming soon).
+  - **Sway** (to 100): at 100 they **let you go**, stop attacking, and you can run. Waving
+    SHEEPY +8; REASON: BEG FOR MERCY nothing (it's pathetic to them); ASK FOR MERCY +12;
+    THREATEN +12; OFFER MERCY angers them (-15, and their next attack is a full strike);
+    GIVE GIFT gives them SHEEPY (+45; he's gone from the weapons after).
+  - **Their turn**, after each of yours: one of them strikes (the lights dip; 7 to 12 HP), or,
+    sometimes, several lash out at once for 2 HP, three times. Weak, they can only lash out.
+  - **RUN** is no use until they're weak or have let you go (and it costs your turn).
 - **The hand** is only there in a fight: picking FIGHT brings the fist up from the bottom right,
   and it goes back down after the turn (or on BACK).
 - **The HUD**, along the bottom on a riveted rail:
-  - **VITALS**: a heart monitor sweeping a steady heartbeat, the BPM (72) and HP in segments.
-    (`window.FIGHT_STATE.bpm` and `.hp` drive them, for when hits speed it up and low health
-    slows it down.)
-  - **FIGHT / RUN / REASON**. FIGHT opens the hand and lays the weapons out on that side, as
+  - **VITALS**: a heart monitor sweeping a heartbeat, the BPM and HP in segments. At rest the
+    heart's at 72. Hit, it races to between 100 and 150 (harder hits higher), then settles back.
+    At low health (30 HP or less) it slows to 50, and lower the less is left (35 at 0).
+  - **FIGHT / RUN / REASON**. REASON raises a list of what you can say (above). FIGHT opens the hand and lays the weapons out on that side, as
     their photos: KITCHEN KNIFE, PEN, FIST (the open hand) and SHEEPY. Pick FIST and the hand
     clenches. Pick a weapon and the hand reaches for it; the moment it lands on the weapon's
     square it becomes the photo of the hand holding it, taken from the menu, and comes back
     with it. Then it lunges, and goes, putting the weapon down. SHEEPY is waved, not swung: the
     hand just reaches out into the dark with him, with no shake or flash.
-  - **The face**, bottom centre, in a small border. For testing, every turn ends with you being
-    hit for 15 HP: the face winces the moment it lands, the screen goes red, and then it goes
-    back to neutral, or to the low-health face at 30 HP or less. At 0 HP the lights go out and
-    you wake up with your health back.
+  - **The face**, bottom centre, in a small border. It winces the moment a hit lands (and the
+    screen goes red), then goes back to neutral, or to the low-health face at 30 HP or less. At
+    0 HP the lights go out and you wake up with it all as it was, them included.
   - **What's happening**, typed out on the right.
 
 | Action | Keys | Mouse / touch |
@@ -41,7 +51,6 @@ Everything is drawn on one 320 x 400 canvas and scaled up without smoothing, tex
 | Back | X, Esc, Backspace | BACK, or tap outside the menu |
 | Skip text | Z while it types | Tap |
 | Try the faces | 1 neutral, 2 hit, 3 low health | |
-| Move the creature (once it's in) | 4 closer, 5 further | |
 
 ## The kitchen, the hand and the weapons
 
@@ -57,9 +66,11 @@ filter and palette. The knife and the pen are turned to lie across their squares
 Nothing is added past what a photo shows: where the photo cut the arm off, it fades to nothing
 in dithered pixels, like a ghost's arm, even mid-swing.
 
-The creature, when it's in, isn't cut out with a hard edge: it shows where it's darker than the
-wall behind it, so its edges and thin limbs fade out, and that fade is dithered (each pixel on or
-off). Then it's graded and given colours exactly as the room is, so it's lit by the same light.
+The creatures are `creature_group.png` there too (a picture with its own transparent
+background). Most of the soft dark glow around them is kept, dithered (each pixel on or off) into
+the room; they're shrunk to stand 140 pixels tall, darker toward the floor, and graded and given
+colours exactly as the room is, so they're lit by the same light. Their place on the stage
+(`GROUP` in `js/main.js`) keeps them clear of anything nearer than them.
 
 ## The player's face
 

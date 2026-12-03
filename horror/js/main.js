@@ -50,9 +50,14 @@
   const TILE = { w: 60, h: 64 }; // the picture, then up to two lines of name
   const MENU = { x: 3, w: 131, h: 4 + TILE.h * 2 + 3 + 4, shut: PY + 4 };
   MENU.open = RAIL - 12 - MENU.h - 1; // clear of the strip's dither
+  // REASON's list, rising in the same place
+  const REASON = { x: MENU.x, w: MENU.w, row: 14, rows: 5 };
+  REASON.h = 4 + REASON.rows * REASON.row + 4;
+  REASON.open = RAIL - 12 - REASON.h - 1;
   const ECG = { x: VITALS.x + 4, y: PY + 4, w: 66, h: 24 };
 
   const ACTIONS = ['FIGHT', 'RUN', 'REASON'];
+  const OPENING = 'The kitchen is dark. They\'re standing in it, breathing.';
   const ITEMS = [
     { name: 'KITCHEN KNIFE', pic: 'item_knife', hold: 'hold_knife', took: 'You take the KITCHEN KNIFE.', hit: 'You slash at the dark.' },
     { name: 'PEN', pic: 'item_pen', hold: 'hold_pen', took: 'You take the PEN.', hit: 'You stab with the PEN.' },
@@ -62,13 +67,16 @@
 
   // ---- state -----------------------------------------------------------------------------
   const state = {
-    mode: 'main', // main | fight | busy
+    mode: 'main', // main | fight | reason | busy | end
     action: 0,
     item: 0,
     face: 'neutral', // neutral | hit | low
     hp: 100,
     bpm: 72,
     menuY: MENU.shut,
+    reasonY: MENU.shut,
+    plea: 0,
+    hpTo: 100, // where HP is going, as the bar drains
     held: null, // the weapon in the hand (its index), once taken
     dark: 0, // the lights going out, between turns
     shake: 0,
@@ -331,10 +339,17 @@
     ecg.head += SWEEP * dt;
     for (let i = Math.floor(from) + 1; i <= Math.floor(ecg.head); i++) {
       const before = ecg.phase;
-      ecg.phase += state.bpm / 60 / SWEEP;
+      const step = state.bpm / 60 / SWEEP;
+      // the biggest swing within this pixel, so a fast beat's spike isn't skipped over
+      let v = 0;
+      for (let k = 1; k <= 6; k++) {
+        const w = wave((before + (step * k) / 6) % 1);
+        if (Math.abs(w) > Math.abs(v)) v = w;
+      }
+      ecg.phase += step;
       if (before < 0.3 && ecg.phase >= 0.3) ecg.beat = 0.14;
       if (ecg.phase >= 1) ecg.phase -= 1;
-      ecg.ys[i % n] = wave(ecg.phase);
+      ecg.ys[i % n] = v;
     }
     ecg.head %= n;
     ecg.beat = Math.max(0, ecg.beat - dt);
@@ -430,31 +445,23 @@
     }
   }
 
-  // ---- the creature ---------------------------------------------------------------------
-  // None yet. When it's in, STEPS is where it is, step by step as it comes closer; each step:
-  //   { pic: 'creature_stand0', feet: { x, y }, aim: { x, y }, says: 'It's closer.' }
-  // `feet`: where its feet are (the middle of them), or `top`: where its top left is; `door`: an
-  // x it's cut off left of (it's behind something); `aim`: where a lunge goes; `says`: what the
-  // message box says when it gets there.
-  const STEPS = [];
-  const AIM = { x: 180, y: 190 }; // with nothing there: the back door
-  const creature = { step: 0, out: 1, twitch: 0, hit: 0, nextHide: 6 };
-  state.creature = creature;
+  // ---- the creature: a group of them -----------------------------------------------------
+  // They stand in the gap between the counters, in front of the back door: in front of the
+  // stove and the door, behind nothing. `feet`: the middle of where they stand; `aim`: where a
+  // lunge at them goes.
+  const GROUP = { pic: 'creature_group', feet: { x: 156, y: 272 }, aim: { x: 158, y: 196 } };
+  // What they have, hidden from you: health (the KITCHEN KNIFE and the PEN wear it down; at 0
+  // they're weak, and you can run), and how far they've been swayed (at 100 they let you go).
+  const FOE_HP = 100;
+  const DAMAGE = { 'KITCHEN KNIFE': [20, 26], PEN: [11, 15] };
+  const foe = { hp: FOE_HP, sway: 0, weak: false, free: false, angry: false, hit: 0, twitch: 0, rock: 0 };
+  state.foe = foe;
 
   function stepCreature(dt) {
-    if (!STEPS.length) return;
-    creature.hit = Math.max(0, creature.hit - dt);
-    creature.twitch = Math.max(0, creature.twitch - dt);
-    if (Math.random() < dt * 0.35) creature.twitch = 0.07;
-    if (creature.step === 0 && state.mode !== 'busy') {
-      // now and then it slips back behind the door, and leans out again
-      creature.nextHide -= dt;
-      if (creature.nextHide <= 0) {
-        creature.nextHide = 7 + Math.random() * 6;
-        tween(creature, { out: 0 }, 450, ease.in).then(() => wait(1200 + Math.random() * 1500))
-          .then(() => tween(creature, { out: 1 }, 1100, ease.inOut));
-      }
-    }
+    foe.hit = Math.max(0, foe.hit - dt);
+    foe.twitch = Math.max(0, foe.twitch - dt);
+    foe.rock = Math.max(0, foe.rock - dt * 0.4);
+    if (Math.random() < dt * (foe.angry ? 1.2 : 0.3)) foe.twitch = 0.07;
   }
 
   // a shadow on the floor, in dithered pixels
@@ -472,58 +479,85 @@
     }
   }
 
+  // They sway from where they stand: two rows of pixels at a time, the higher the further,
+  // their feet still. Always a little (breathing); more when something you do sways them.
   function drawCreature(dx, dy) {
-    const st = STEPS[creature.step];
-    if (!st) return;
-    const im = pics[st.pic];
+    const im = pics[GROUP.pic];
     if (!im || !im.width) return;
-    const jit = creature.hit > 0 ? Math.round((Math.random() * 2 - 1) * 2) : creature.twitch > 0 ? 1 : 0;
-    const breathe = Math.round(Math.sin(now * 1.3) * 1);
-    let x;
-    let y;
-    if (st.feet) {
-      x = st.feet.x - Math.round(im.width / 2);
-      y = st.feet.y - im.height;
-      floorShadow(st.feet.x + dx, st.feet.y - 1 + dy, Math.round(im.width * 0.42), Math.max(2, Math.round(im.height / 60)));
-    } else {
-      x = st.top.x;
-      y = st.top.y;
+    const x0 = GROUP.feet.x - Math.round(im.width / 2) + dx;
+    const y0 = GROUP.feet.y - im.height + dy;
+    floorShadow(GROUP.feet.x + dx, GROUP.feet.y - 1 + dy, Math.round(im.width * 0.46), 4);
+    const jit = foe.hit > 0 ? Math.round((Math.random() * 2 - 1) * 2) : foe.twitch > 0 ? 1 : 0;
+    const idle = foe.weak ? 2 : 1;
+    const amp = idle + foe.rock * 6;
+    const speed = foe.weak ? 0.9 : 1.3 + foe.rock * 0.6;
+    for (let sy = 0; sy < im.height; sy += 2) {
+      const up = ((im.height - sy) / im.height) ** 1.4;
+      const off = Math.round(Math.sin(now * speed + sy * 0.012) * amp * up) + jit;
+      ctx.drawImage(im, 0, sy, im.width, 2, x0 + off, y0 + sy, im.width, 2);
     }
-    if (st.door) x -= Math.round((1 - creature.out) * (im.width - 6)); // behind the door
-    ctx.save();
-    if (st.door) {
-      ctx.beginPath();
-      ctx.rect(st.door + dx, 0, W, RAIL);
-      ctx.clip();
-    }
-    ctx.drawImage(im, x + dx + jit, y + dy + (st.feet ? 0 : breathe));
-    ctx.restore();
   }
 
-  // After your turn: the lights go out, and when they come back it's closer.
-  async function creatureTurn(stay) {
-    if (!STEPS.length) return;
-    if (stay || creature.step >= STEPS.length - 1) {
-      if (!stay) await say('It\'s watching you.');
-      return;
+  // ---- their turn ------------------------------------------------------------------------
+  // One of them strikes (7 to 12), or several lash out at once for 2, three times. They hold
+  // back once they've let you go; weak, they can only lash out.
+  const rand = (a, b) => a + Math.floor(Math.random() * (b - a + 1));
+  async function foeTurn() {
+    if (foe.free) return;
+    const chip = foe.weak || (!foe.angry && Math.random() < 0.3);
+    foe.angry = false;
+    await wait(300);
+    if (chip) {
+      const words = say('Several of them lash out at you. -2 -2 -2 HP');
+      for (let n = 0; n < 3 && state.hpTo > 0; n++) {
+        foe.twitch = 0.1;
+        await wait(n ? 260 : 120);
+        takeHit(2);
+      }
+      await words;
+    } else {
+      // the lights go, for a moment; when they're back, it's already happened
+      const dmg = rand(7, 12);
+      await tween(state, { dark: 0.9 }, 110, ease.in);
+      await wait(160);
+      takeHit(dmg);
+      tween(state, { dark: 0 }, 260, ease.out);
+      await say(`One of them strikes you. -${dmg} HP`);
     }
-    await tween(state, { dark: 0.94 }, 140, ease.in);
-    await wait(380);
-    creature.step++;
-    creature.out = 1;
-    shake(1);
-    await tween(state, { dark: 0 }, 420, ease.out);
-    await say(STEPS[creature.step].says);
+    await wait(500);
+    if (state.hp > 0) state.face = restFace();
+    else await blackOut();
   }
 
   // ---- the turn --------------------------------------------------------------------------
   function shake(px) { state.shake = Math.max(state.shake, px); }
   function flash(v) { state.flash = Math.max(state.flash, v); }
-  const SHRUGS = ['It doesn\'t flinch.', 'It tilts its head at you.', 'It makes no sound at all.'];
-  const shrug = () => (STEPS.length ? SHRUGS[Math.floor(Math.random() * SHRUGS.length)] : 'Nothing is there. Yet.');
+
+  // How swayed they are, in words (never in numbers).
+  function swayed(by) {
+    foe.sway = Math.max(0, Math.min(100, foe.sway + by));
+    if (by > 0) foe.rock = Math.min(1.6, foe.rock + by / 12);
+    if (foe.sway >= 100 && !foe.free) {
+      foe.free = true;
+      return 'They part, and the back door is clear. They\'re letting you go.';
+    }
+    if (by <= 0) return null;
+    return foe.sway < 40 ? 'They sway, a little.' : foe.sway < 75 ? 'They sway. Some of them look away.' : 'They waver. They\'re close to letting you go.';
+  }
+  // How hurt they are, in words.
+  function wounded(dmg) {
+    foe.hp = Math.max(0, foe.hp - dmg);
+    if (foe.hp <= 0 && !foe.weak) {
+      foe.weak = true;
+      return 'They buckle, and sag against each other. They\'re weak now. You could run.';
+    }
+    if (foe.weak) return 'They hardly move. They\'re already weak.';
+    return foe.hp > 66 ? 'They shudder, all of them at once.' : foe.hp > 33 ? 'Black runs out of them. They\'re slower.' : 'They\'re sagging. They can\'t take much more.';
+  }
 
   async function useItem(i) {
     const item = ITEMS[i];
+    if (item.gone) { say('SHEEPY is gone. You gave him to them.'); return; }
     state.mode = 'busy';
     if (!item.hold) {
       // the open hand clenches
@@ -547,62 +581,160 @@
       await say(item.took);
       await wait(250);
     }
-    // the attack: a lunge at it (or, for SHEEPY, a slow reach out into the dark)
+    // the attack: a lunge at them (or, for SHEEPY, a slow reach out into the dark)
     const home = rest(hand.sprite);
-    const aim = STEPS.length ? STEPS[creature.step].aim : AIM;
+    const aim = GROUP.aim;
     const k = hand.sprite === 'fist' ? 0.8 : item.gentle ? 0.3 : 0.4;
     const far = { x: home.x + (aim.x - home.x) * k, y: home.y + (aim.y - home.y) * k, rot: -0.16, scale: hand.sprite === 'fist' ? 1.35 : item.gentle ? 1.12 : 1.2 };
+    let after;
     if (item.gentle) {
       say(item.hit);
       await tween(hand, far, 520, ease.inOut);
+      after = swayed(8); // they follow it, swaying
       await wait(650);
       await tween(hand, { ...home, rot: 0, scale: 1 }, 480, ease.inOut);
     } else {
       await tween(hand, far, 150, ease.in);
       shake(4);
       flash(0.35);
-      creature.hit = 0.25;
+      foe.hit = 0.25;
       say(item.hit);
+      const range = DAMAGE[item.name];
+      after = range ? wounded(rand(range[0], range[1])) : 'Your fist sinks into them. They don\'t even feel it.';
       await wait(120);
       await tween(hand, { ...home, rot: 0, scale: 1 }, 320, ease.inOut);
     }
     await waitForMessage();
     await wait(300);
     await lowerHand(); // and puts the weapon down
-    await say(shrug());
+    if (after) await say(after);
     await wait(500);
-    await creatureTurn();
-    await getHit();
-    state.mode = 'main';
+    await foeTurn();
+    if (state.mode === 'busy') state.mode = 'main';
+  }
+
+  // ---- REASON: what you can say (or give) --------------------------------------------------
+  const PLEAS = [
+    { name: 'BEG FOR MERCY', says: 'You beg them for mercy. To them it\'s pathetic. Nothing changes.', sway: 0 },
+    { name: 'ASK FOR MERCY', says: 'You ask them, steadily, to let you go.', sway: 12 },
+    { name: 'THREATEN', says: 'You tell them you\'ll kill them. Every one of them.', sway: 12 },
+    { name: 'OFFER MERCY', says: 'You offer them mercy. They go still, then bristle. You\'ve made them angry.', sway: -15, angry: true },
+    { name: 'GIVE GIFT', says: 'You hold SHEEPY out. One of them takes him from you, gently.', sway: 45, gift: true },
+  ];
+  const sheepy = ITEMS.find((it) => it.name === 'SHEEPY');
+
+  async function plead(i) {
+    const p = PLEAS[i];
+    if (p.gift && sheepy.gone) { say('You have nothing left to give them.'); return; }
+    state.mode = 'busy';
+    tween(state, { reasonY: MENU.shut }, 220, ease.in);
+    if (p.gift) {
+      // SHEEPY, held out to them; the hand comes back empty
+      holdHand('hold_sheep');
+      Object.assign(hand, { shown: true, lift: HIDDEN });
+      await tween(hand, { lift: 0 }, 260, ease.out);
+      const home = rest('hold_sheep');
+      say(p.says);
+      await tween(hand, { x: home.x + (GROUP.aim.x - home.x) * 0.35, y: home.y + (GROUP.aim.y - home.y) * 0.35, scale: 1.12, rot: -0.12 }, 620, ease.inOut);
+      await wait(450);
+      sheepy.gone = true;
+      holdHand('open');
+      Object.assign(hand, { x: home.x + (GROUP.aim.x - home.x) * 0.35 - 12, y: home.y + (GROUP.aim.y - home.y) * 0.35 + 30, scale: 1.12, rot: -0.12 });
+      foe.twitch = 0.1;
+      await wait(500);
+      await tween(hand, { ...rest('open'), scale: 1, rot: 0 }, 420, ease.inOut);
+      await waitForMessage();
+      await wait(200);
+      await lowerHand();
+    } else {
+      if (p.angry) { foe.angry = true; foe.twitch = 0.3; shake(2); }
+      await say(p.says);
+    }
+    await wait(350);
+    const after = swayed(p.sway);
+    if (after) await say(after);
+    await wait(450);
+    await foeTurn();
+    if (state.mode === 'busy') state.mode = 'main';
+  }
+
+  // ---- RUN: no use, until they're weak or they let you go ---------------------------------
+  async function run() {
+    state.mode = 'busy';
+    if (!foe.weak && !foe.free) {
+      shake(1);
+      await say('They\'re between you and the back door. There\'s nowhere to run.');
+      await wait(400);
+      await foeTurn();
+      if (state.mode === 'busy') state.mode = 'main';
+      return;
+    }
+    await say(foe.free ? 'You walk out between them. None of them stops you.' : 'You shove past them, out through the back door.');
+    await wait(400);
+    await tween(state, { dark: 1 }, 900, ease.in);
+    state.mode = 'end';
+    await say('You got away. (The next section is coming soon.) Press Z to start again.');
   }
 
   // ---- being hit -------------------------------------------------------------------------
-  // For now every turn ends with a hit, to try out the faces: the hit face the moment it lands,
-  // then back to the neutral face, or the low-health one once HP is low.
+  // The hit face the moment a hit lands, and the heart races; then back to the neutral face,
+  // or the low-health one once HP is low (and the heart slows).
   const LOW_HP = 30;
-  const HIT_DAMAGE = 15;
   const restFace = () => (state.hp <= LOW_HP ? 'low' : 'neutral');
-  async function getHit() {
-    await wait(350);
+  function takeHit(dmg) {
     state.face = 'hit';
-    shake(5);
-    state.hurt = 0.45;
-    const hp = Math.max(0, state.hp - HIT_DAMAGE);
-    tween(state, { hp }, 380, ease.out);
-    await say(`Something strikes you from the dark. -${HIT_DAMAGE} HP`);
-    await wait(500);
-    if (hp > 0) {
-      state.face = restFace();
-      return;
+    shake(dmg >= 5 ? 5 : 2);
+    state.hurt = Math.max(state.hurt, dmg >= 5 ? 0.45 : 0.28);
+    const hp = Math.max(0, state.hpTo - dmg);
+    tween(state, { hp }, 300, ease.out);
+    state.hpTo = hp;
+    race(dmg);
+  }
+
+  // The heart: 72 at rest. Hit, it races (100 to 150, harder hits higher), then settles back.
+  // At low health it slows to 50, and lower the less is left.
+  const heart = { peak: 0, hold: 0 };
+  function restBpm() {
+    const hp = state.hpTo;
+    return hp > LOW_HP ? 72 : 50 - ((LOW_HP - hp) / LOW_HP) * 18;
+  }
+  function race(dmg) {
+    const peak = 100 + Math.min(1, dmg / 12) * 38 + Math.random() * 12;
+    heart.peak = Math.min(150, Math.max(peak, heart.hold > 0 ? heart.peak + 6 : 0));
+    heart.hold = 1.4;
+  }
+  function stepHeart(dt) {
+    let to = restBpm();
+    let tau = 2.0; // settling back down
+    if (heart.hold > 0) {
+      heart.hold -= dt;
+      to = heart.peak;
+      tau = 0.3; // speeding up
     }
-    // down: the lights go, and you come to with your health back (for testing)
+    state.bpm += (to - state.bpm) * (1 - Math.exp(-dt / tau));
+  }
+
+  // At 0: the lights go, and you come to with it all as it was (for now).
+  async function blackOut() {
     await tween(state, { dark: 1 }, 500, ease.in);
     await wait(900);
-    state.hp = 100;
-    state.face = restFace();
+    restart();
     await tween(state, { dark: 0 }, 700, ease.out);
-    await say('You wake up on the kitchen floor.');
+    await say('You wake up on the kitchen floor. They\'re still there.');
     await wait(300);
+  }
+  function restart() {
+    Object.assign(foe, { hp: FOE_HP, sway: 0, weak: false, free: false, angry: false, rock: 0 });
+    sheepy.gone = false;
+    Object.assign(state, { hp: 100, hpTo: 100, face: 'neutral', held: null });
+    heart.hold = 0;
+  }
+  async function again() {
+    state.mode = 'busy';
+    restart();
+    await tween(state, { dark: 0 }, 700, ease.out);
+    state.mode = 'main';
+    say(OPENING);
   }
 
   function waitForMessage() {
@@ -622,26 +754,20 @@
       Object.assign(hand, { shown: true, lift: HIDDEN });
       tween(state, { menuY: MENU.open }, 240, ease.out);
       tween(hand, { lift: 0 }, 220, ease.out).then(() => { if (state.mode === 'fight') holdHand('open'); });
-      return;
-    }
-    state.mode = 'busy';
-    if (what === 'RUN') {
-      shake(1);
-      await say('Your legs won\'t move.');
-      await wait(400);
-      await creatureTurn();
+    } else if (what === 'REASON') {
+      state.mode = 'reason';
+      tween(state, { reasonY: REASON.open }, 240, ease.out);
     } else {
-      // talking to it holds it where it is, for a turn
-      await say(STEPS.length ? 'You talk to it, slowly. It stops, and listens.' : 'You call out into the dark. Nothing answers.');
-      await wait(400);
-      await creatureTurn(true);
+      await run();
     }
-    await getHit();
-    await wait(200);
-    state.mode = 'main';
   }
 
   function back() {
+    if (state.mode === 'reason') {
+      state.mode = 'main';
+      tween(state, { reasonY: MENU.shut }, 200, ease.in);
+      return;
+    }
     if (state.mode !== 'fight') return;
     state.mode = 'main';
     holdHand('fist');
@@ -666,11 +792,14 @@
   function move(d, across = false) {
     if (state.mode === 'main' && !across) state.action = (state.action + d + ACTIONS.length) % ACTIONS.length;
     else if (state.mode === 'fight') state.item = across ? (state.item ^ 1) : (state.item + d * 2 + ITEMS.length) % ITEMS.length;
+    else if (state.mode === 'reason' && !across) state.plea = (state.plea + d + PLEAS.length) % PLEAS.length;
   }
   function confirm() {
     if (msg.shown < msg.total) { msg.shown = msg.total; if (msg.done) { const d = msg.done; msg.done = null; d(); } return; }
     if (state.mode === 'main') act(state.action);
     else if (state.mode === 'fight') useItem(state.item);
+    else if (state.mode === 'reason') plead(state.plea);
+    else if (state.mode === 'end') again();
   }
 
   addEventListener('keydown', (e) => {
@@ -683,8 +812,6 @@
     else if (k === '1') state.face = 'neutral';
     else if (k === '2') state.face = 'hit';
     else if (k === '3') state.face = 'low';
-    else if (k === '4') creature.step = Math.max(0, Math.min(STEPS.length - 1, creature.step + 1));
-    else if (k === '5') creature.step = Math.max(0, creature.step - 1);
     else return;
     e.preventDefault();
   });
@@ -695,7 +822,9 @@
   }
   function inside(p, b) { return p.x >= b.x && p.x < b.x + b.w && p.y >= b.y && p.y < b.y + b.h; }
   function optionRow(i) { return { x: OPTIONS.x + 2, y: OPTIONS.y + 4 + i * 14, w: OPTIONS.w - 4, h: 13 }; }
-  function backTab() { return { x: MENU.x + MENU.w - tabs.back.width - 4, y: Math.round(state.menuY) - 9, w: tabs.back.width, h: 10 }; }
+  function menuTop() { return Math.round(state.mode === 'reason' || state.reasonY < MENU.shut ? state.reasonY : state.menuY); }
+  function backTab() { return { x: MENU.x + MENU.w - tabs.back.width - 4, y: menuTop() - 9, w: tabs.back.width, h: 10 }; }
+  function pleaRow(i) { return { x: REASON.x + 4, y: Math.round(state.reasonY) + 4 + i * REASON.row, w: REASON.w - 8, h: REASON.row - 1 }; }
 
   canvas.addEventListener('pointermove', (e) => {
     const p = stagePoint(e);
@@ -703,6 +832,10 @@
     if (state.mode === 'main') ACTIONS.forEach((_, i) => { if (inside(p, optionRow(i))) { state.action = i; over = true; } });
     if (state.mode === 'fight') {
       ITEMS.forEach((_, i) => { if (inside(p, tile(i))) { state.item = i; over = true; } });
+      if (inside(p, backTab())) over = true;
+    }
+    if (state.mode === 'reason') {
+      PLEAS.forEach((_, i) => { if (inside(p, pleaRow(i))) { state.plea = i; over = true; } });
       if (inside(p, backTab())) over = true;
     }
     canvas.style.cursor = over ? 'pointer' : 'default';
@@ -716,7 +849,11 @@
       if (inside(p, backTab())) return back();
       const hit = ITEMS.findIndex((_, i) => inside(p, tile(i)));
       if (hit >= 0) { state.item = hit; useItem(hit); } else if (!inside(p, { x: MENU.x, y: state.menuY, w: MENU.w, h: MENU.h })) back();
-    }
+    } else if (state.mode === 'reason') {
+      if (inside(p, backTab())) return back();
+      const hit = PLEAS.findIndex((_, i) => inside(p, pleaRow(i)));
+      if (hit >= 0) { state.plea = hit; plead(hit); } else if (!inside(p, { x: REASON.x, y: state.reasonY, w: REASON.w, h: REASON.h })) back();
+    } else if (state.mode === 'end') confirm();
   });
 
   // ---- fit the screen --------------------------------------------------------------------
@@ -766,13 +903,35 @@
       ctx.fillStyle = on ? '#5a2f19' : C.shade;
       for (let y = t.y + 3; y < t.y + 44; y += 2) for (let x = t.x + 3 + (y % 4 === 1 ? 1 : 0); x < t.x + t.w - 2; x += 4) ctx.fillRect(x, y, 1, 1);
       const pic = pics[item.pic];
-      if (pic && pic.width && state.held !== i) {
+      if (pic && pic.width && state.held !== i && !item.gone) {
         ctx.drawImage(pic, Math.round(t.x + (t.w - pic.width) / 2), Math.round(t.y + 3 + (42 - pic.height) / 2));
       }
       // the name, on two lines if it won't fit on one, centred under the picture
       const lines = textWidth(item.name) <= t.w - 4 ? [item.name] : wrap(item.name, t.w - 4);
       const top = t.y + 46 + Math.round((t.h - 47 - lines.length * 9) / 2);
-      lines.forEach((line, n) => text(line, t.x + Math.round((t.w - textWidth(line)) / 2), top + n * 9, on ? C.hi : C.dim));
+      lines.forEach((line, n) => text(line, t.x + Math.round((t.w - textWidth(line)) / 2), top + n * 9, item.gone ? C.shade : on ? C.hi : C.dim));
+    });
+  }
+
+  function drawReason() {
+    const y = Math.round(state.reasonY);
+    if (y >= MENU.shut) return;
+    ctx.drawImage(tabs.back, backTab().x, y - 9);
+    ctx.drawImage(panels.reason, REASON.x, y);
+    PLEAS.forEach((p, i) => {
+      const r = pleaRow(i);
+      const on = i === state.plea && state.mode === 'reason';
+      const out = p.gift && sheepy.gone; // nothing left to give
+      if (on) {
+        ctx.fillStyle = C.pick;
+        ctx.fillRect(r.x, r.y, r.w, r.h);
+        ctx.fillStyle = C.pickTop;
+        ctx.fillRect(r.x, r.y, r.w, 1);
+        const ax = r.x + 3 + (Math.floor(now * 3) % 2);
+        ctx.fillStyle = C.hi;
+        for (let j = 0; j < 4; j++) ctx.fillRect(ax + j, r.y + 3 + j, 1, 7 - j * 2);
+      }
+      text(p.name, r.x + 10, r.y + 3, out ? C.shade : on ? C.hi : C.dim);
     });
   }
 
@@ -819,7 +978,8 @@
         ctx.fillStyle = C.hi;
         for (let j = 0; j < 4; j++) ctx.fillRect(ax + j, r.y + 3 + j, 1, 7 - j * 2);
       }
-      const col = state.mode === 'fight' && i === 0 ? C.hi : sel && state.mode === 'main' ? C.hi : C.dim;
+      const open = (state.mode === 'fight' && a === 'FIGHT') || (state.mode === 'reason' && a === 'REASON');
+      const col = open || (sel && state.mode === 'main') ? C.hi : C.dim;
       text(a, r.x + 9, r.y + 3, col);
     });
 
@@ -836,6 +996,7 @@
     now = t / 1000;
     stepTweens(dt);
     stepCreature(dt);
+    stepHeart(dt);
     stepEcg(dt);
     stepMessage(dt);
     state.shake = Math.max(0, state.shake - dt * 18);
@@ -880,6 +1041,7 @@
       ctx.fillRect(0, 0, W, RAIL);
     }
     drawMenu();
+    drawReason();
     drawHand(dx, dy);
     drawHud();
 
@@ -909,11 +1071,12 @@
       face: makePanel(FACE.w, FACE.h, 37),
       message: makePanel(MESSAGE.w, MESSAGE.h, 41),
       menu: makePanel(MENU.w, MENU.h, 53),
+      reason: makePanel(REASON.w, REASON.h, 59),
     };
     tabs = { vitals: makeTab('VITALS'), back: makeTab('BACK') };
     strip = makeStrip();
     makeStatic();
-    say('The kitchen is dark. Something is breathing in it.');
+    say(OPENING);
     requestAnimationFrame(frame);
   }
   function wait0(ms) { return new Promise((ok) => setTimeout(ok, ms)); }

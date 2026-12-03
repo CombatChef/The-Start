@@ -49,6 +49,8 @@ and given 40 colours. Everything else is cut out (GrabCut, from rough outlines i
 outlines of the parts as dark as what's behind them: the knife's blade, the plush, the pen),
 shrunk, dimmed to the room's light (the menu's pictures less so), and put through the faces'
 filter and palette. The knife and the pen are turned to lie across their squares, tip up.
+Nothing is added past what a photo shows: where the photo cut the arm off, it fades to nothing
+in dithered pixels, like a ghost's arm, even mid-swing.
 
 The creature, when it's in, isn't cut out with a hard edge: it shows where it's darker than the
 wall behind it, so its edges and thin limbs fade out, and that fade is dithered (each pixel on or

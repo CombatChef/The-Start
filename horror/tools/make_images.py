@@ -73,7 +73,7 @@ CUTS = {
 TILE = (52, 40)                  # a weapon's picture in the menu
 LIGHT = 0.62                     # the hallway's dark: what's in it is lit about as dimly
 TILE_LIGHT = 1.0                 # the menu's pictures, brighter
-PAD = 40                         # sleeves run on past the photo's edge, off the screen
+GHOST = 0.42                     # how much of the arm, from where the photo cut it, fades to nothing
 
 
 def data_url(a):
@@ -275,9 +275,28 @@ def make(name, pal):
     ys, xs = np.nonzero(fg > 0.5)
     size = (round(np.ptp(xs) * c['scale']), round(np.ptp(ys) * c['scale']))
     a = sprite(im, fg, size, c.get('light', LIGHT), pal)
-    # where the sleeve was cut by the photo's edge (right, bottom), carry it on, so a lunge never
-    # shows the cut
-    return np.pad(a, ((0, PAD), (0, PAD), (0, 0)), mode='edge')
+    return ghost(a)
+
+
+def ghost(a):
+    """Nothing's added past what the photo shows: where it cut the arm off (its bottom edge, and its
+    right edge if the sleeve runs into it), the arm fades to nothing, in dithered pixels, like a
+    ghost's."""
+    h, w = a.shape[:2]
+    on = a[..., 3] > 0
+    yy, xx = np.mgrid[0:h, 0:w]
+    fade = np.ones((h, w), np.float32)
+    span = GHOST * h
+    if on[-1].any():
+        fade = np.minimum(fade, ((h - 1 - yy) / span).clip(0, 1))
+    if on[:, -1].sum() > h * 0.1:
+        fade = np.minimum(fade, ((w - 1 - xx) / (GHOST * w)).clip(0, 1))
+    fade = fade ** 1.3
+    keep = on & (fade > BAYER[yy % 4, xx % 4])
+    out = a.copy()
+    out[..., 3] = keep * 255
+    out[~keep, :3] = 0
+    return out
 
 
 if __name__ == '__main__':

@@ -30,7 +30,8 @@ Everything is drawn on one 320 x 400 canvas and scaled up without smoothing, tex
 - **The hand** is only there in a fight: picking FIGHT brings the fist up from the bottom right,
   and it goes back down after the turn (or on BACK).
 - **The HUD**, along the bottom on a riveted rail:
-  - **VITALS**: a heart monitor sweeping a heartbeat, the BPM and HP in segments. At rest the
+  - **VITALS**: a heart monitor sweeping a heartbeat, and the BPM. Your HP isn't shown, nor how
+    much a hit takes: the face and the heart are all there is to go by. At rest the
     heart's at 72. Hit, it races to between 100 and 150 (harder hits higher), then settles back.
     At low health (30 HP or less) it slows to 50, and lower the less is left (35 at 0).
   - **FIGHT / RUN / REASON**. REASON raises a list of what you can say (above). FIGHT opens the hand and lays the weapons out on that side, as

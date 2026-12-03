@@ -33,9 +33,6 @@
     head: '#ffd9a0',
     heart: '#d8402a',
     heartHi: '#ff7a4a',
-    hp: '#d0582c',
-    hpLow: '#e2452b',
-    hpOff: '#2a120c',
   };
 
   // ---- layout ----------------------------------------------------------------------------
@@ -54,7 +51,7 @@
   const REASON = { x: MENU.x, w: MENU.w, row: 14, rows: 5 };
   REASON.h = 4 + REASON.rows * REASON.row + 4;
   REASON.open = RAIL - 12 - REASON.h - 1;
-  const ECG = { x: VITALS.x + 4, y: PY + 4, w: 66, h: 24 };
+  const ECG = { x: VITALS.x + 4, y: PY + 4, w: 66, h: 31 };
 
   const ACTIONS = ['FIGHT', 'RUN', 'REASON'];
   const OPENING = 'The kitchen is dark. They\'re standing in it, breathing.';
@@ -76,7 +73,7 @@
     menuY: MENU.shut,
     reasonY: MENU.shut,
     plea: 0,
-    hpTo: 100, // where HP is going, as the bar drains
+    hpTo: 100, // where HP is going, as it drains (it isn't shown)
     held: null, // the weapon in the hand (its index), once taken
     dark: 0, // the lights going out, between turns
     shake: 0,
@@ -508,7 +505,7 @@
     foe.angry = false;
     await wait(300);
     if (chip) {
-      const words = say('Several of them lash out at you. -2 -2 -2 HP');
+      const words = say('Several of them lash out at you.');
       for (let n = 0; n < 3 && state.hpTo > 0; n++) {
         foe.twitch = 0.1;
         await wait(n ? 260 : 120);
@@ -522,7 +519,7 @@
       await wait(160);
       takeHit(dmg);
       tween(state, { dark: 0 }, 260, ease.out);
-      await say(`One of them strikes you. -${dmg} HP`);
+      await say('One of them strikes you.');
     }
     await wait(500);
     if (state.hp > 0) state.face = restFace();
@@ -945,24 +942,11 @@
 
     // VITALS
     drawEcg();
-    const rowY = VITALS.y + 31;
+    // (no HP shown: the face and the heart are all there is to go by)
+    const rowY = VITALS.y + 38;
     drawHeart(VITALS.x + 5, rowY, ecg.beat > 0);
     text(String(Math.round(state.bpm)).padStart(3, '0'), VITALS.x + 15, rowY, C.hi);
     text('BPM', VITALS.x + 34, rowY, C.dim);
-    text('HP', VITALS.x + 5, VITALS.y + 41, C.dim);
-    const segs = 10;
-    const on = Math.ceil((state.hp / 100) * segs);
-    for (let i = 0; i < segs; i++) {
-      const sx = VITALS.x + 19 + i * 5;
-      ctx.fillStyle = C.ink;
-      ctx.fillRect(sx, VITALS.y + 41, 5, 7);
-      ctx.fillStyle = i < on ? (state.hp <= 30 ? C.hpLow : C.hp) : C.hpOff;
-      ctx.fillRect(sx + 1, VITALS.y + 42, 3, 5);
-      if (i < on) {
-        ctx.fillStyle = '#f08a50';
-        ctx.fillRect(sx + 1, VITALS.y + 42, 3, 1);
-      }
-    }
 
     // FIGHT / RUN / REASON
     ACTIONS.forEach((a, i) => {

@@ -446,10 +446,10 @@
   }
 
   // ---- the creature: a group of them -----------------------------------------------------
-  // They stand in the gap between the counters, in front of the back door: in front of the
-  // stove and the door, behind nothing. `feet`: the middle of where they stand; `aim`: where a
-  // lunge at them goes.
-  const GROUP = { pic: 'creature_group', feet: { x: 156, y: 272 }, aim: { x: 158, y: 196 } };
+  // They stand in the gap between the counters, a little way in front of the stove: in front of
+  // it and the back door, behind nothing (the floor there is 55 to 239 across, and they're 173).
+  // `feet`: the middle of where they stand; `aim`: where a lunge at them goes.
+  const GROUP = { pic: 'creature_group', feet: { x: 150, y: 318 }, aim: { x: 152, y: 222 } };
   // What they have, hidden from you: health (the KITCHEN KNIFE and the PEN wear it down; at 0
   // they're weak, and you can run), and how far they've been swayed (at 100 they let you go).
   const FOE_HP = 100;
@@ -486,7 +486,7 @@
     if (!im || !im.width) return;
     const x0 = GROUP.feet.x - Math.round(im.width / 2) + dx;
     const y0 = GROUP.feet.y - im.height + dy;
-    floorShadow(GROUP.feet.x + dx, GROUP.feet.y - 1 + dy, Math.round(im.width * 0.46), 4);
+    floorShadow(GROUP.feet.x + dx, GROUP.feet.y - 1 + dy, Math.round(im.width * 0.46), 5);
     const jit = foe.hit > 0 ? Math.round((Math.random() * 2 - 1) * 2) : foe.twitch > 0 ? 1 : 0;
     const idle = foe.weak ? 2 : 1;
     const amp = idle + foe.rock * 6;

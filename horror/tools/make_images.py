@@ -133,7 +133,7 @@ def grade(a, light=1.0):
 # dark glow around them). It stands in the kitchen in the light the room has, so it's put through
 # the room's look and palette, its edges and glow dithered into the room.
 CREATURE = dict(file='creature_group.png',
-                height=140,     # on the stage: the gap between the counters, in front of the back door
+                height=174,     # on the stage: the gap between the counters, a little way in front of the stove
                 light=0.78,     # its faces catch a little of the light, no more
                 glow=0.18,      # how much of the dark glow around it is kept
                 floor=0.6)      # how lit its lowest parts are (down in the shadow by the floor)

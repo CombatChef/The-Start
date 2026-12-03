@@ -14,8 +14,8 @@ Everything is drawn on one 320 x 400 canvas and scaled up without smoothing, tex
 
 - **The kitchen** fills the screen. Static runs over it, a band rolls down it, a row of it slips
   now and then, and the lights dip every few seconds.
-- **The creatures**: a group of them, standing on the floor in the gap between the counters, in
-  front of the stove and the back door and behind nothing nearer. They breathe, swaying a little
+- **The creatures**: a group of them, standing on the floor in the gap between the counters, a
+  little way in front of the stove and the back door and behind nothing nearer. They breathe, swaying a little
   from their feet, and sway more when something you do sways them. They have health and a sway
   meter, both hidden from you (only hinted at in what the message box says):
   - **Health** (100): the KITCHEN KNIFE (20 to 26 a hit) and the PEN (11 to 15) wear it down; the
@@ -68,7 +68,7 @@ in dithered pixels, like a ghost's arm, even mid-swing.
 
 The creatures are `creature_group.png` there too (a picture with its own transparent
 background). Most of the soft dark glow around them is kept, dithered (each pixel on or off) into
-the room; they're shrunk to stand 140 pixels tall, darker toward the floor, and graded and given
+the room; they're shrunk to stand 174 pixels tall, darker toward the floor, and graded and given
 colours exactly as the room is, so they're lit by the same light. Their place on the stage
 (`GROUP` in `js/main.js`) keeps them clear of anything nearer than them.
 

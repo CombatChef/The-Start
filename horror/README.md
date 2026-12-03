@@ -26,8 +26,12 @@ Everything is drawn on one 320 x 400 canvas and scaled up without smoothing, tex
     their photos: KITCHEN KNIFE, PEN, FIST (the open hand) and SHEEPY. Pick FIST and the hand
     clenches. Pick a weapon and the hand reaches for it; the moment it lands on the weapon's
     square it becomes the photo of the hand holding it, taken from the menu, and comes back
-    with it. Then it lunges, and goes, putting the weapon down.
-  - **The face**, bottom centre, in a small border.
+    with it. Then it lunges, and goes, putting the weapon down. SHEEPY is waved, not swung: the
+    hand just reaches out into the dark with him, with no shake or flash.
+  - **The face**, bottom centre, in a small border. For testing, every turn ends with you being
+    hit for 15 HP: the face winces the moment it lands, the screen goes red, and then it goes
+    back to neutral, or to the low-health face at 30 HP or less. At 0 HP the lights go out and
+    you wake up with your health back.
   - **What's happening**, typed out on the right.
 
 | Action | Keys | Mouse / touch |

@@ -57,7 +57,7 @@
     { name: 'KITCHEN KNIFE', pic: 'item_knife', hold: 'hold_knife', took: 'You take the KITCHEN KNIFE.', hit: 'You slash at the dark.' },
     { name: 'PEN', pic: 'item_pen', hold: 'hold_pen', took: 'You take the PEN.', hit: 'You stab with the PEN.' },
     { name: 'FIST', pic: 'item_fist', hold: null, took: 'You make a fist.', hit: 'You swing your FIST.' },
-    { name: 'SHEEPY', pic: 'item_sheep', hold: 'hold_sheep', took: 'You pick up SHEEPY.', hit: 'You hold SHEEPY up to the dark.' },
+    { name: 'SHEEPY', pic: 'item_sheep', hold: 'hold_sheep', took: 'You pick up SHEEPY.', hit: 'You hold SHEEPY up to the dark.', gentle: true }, // waved, not swung: no impact
   ];
 
   // ---- state -----------------------------------------------------------------------------
@@ -73,6 +73,7 @@
     dark: 0, // the lights going out, between turns
     shake: 0,
     flash: 0,
+    hurt: 0, // the red when you're hit
     flicker: 0,
     nextFlicker: 3,
   };
@@ -546,25 +547,62 @@
       await say(item.took);
       await wait(250);
     }
-    // the attack: a lunge at it
+    // the attack: a lunge at it (or, for SHEEPY, a slow reach out into the dark)
     const home = rest(hand.sprite);
     const aim = STEPS.length ? STEPS[creature.step].aim : AIM;
-    const k = hand.sprite === 'fist' ? 0.8 : 0.4;
-    const far = { x: home.x + (aim.x - home.x) * k, y: home.y + (aim.y - home.y) * k, rot: -0.16, scale: hand.sprite === 'fist' ? 1.35 : 1.2 };
-    await tween(hand, far, 150, ease.in);
-    shake(4);
-    flash(0.35);
-    creature.hit = 0.25;
-    say(item.hit);
-    await wait(120);
-    await tween(hand, { ...home, rot: 0, scale: 1 }, 320, ease.inOut);
+    const k = hand.sprite === 'fist' ? 0.8 : item.gentle ? 0.3 : 0.4;
+    const far = { x: home.x + (aim.x - home.x) * k, y: home.y + (aim.y - home.y) * k, rot: -0.16, scale: hand.sprite === 'fist' ? 1.35 : item.gentle ? 1.12 : 1.2 };
+    if (item.gentle) {
+      say(item.hit);
+      await tween(hand, far, 520, ease.inOut);
+      await wait(650);
+      await tween(hand, { ...home, rot: 0, scale: 1 }, 480, ease.inOut);
+    } else {
+      await tween(hand, far, 150, ease.in);
+      shake(4);
+      flash(0.35);
+      creature.hit = 0.25;
+      say(item.hit);
+      await wait(120);
+      await tween(hand, { ...home, rot: 0, scale: 1 }, 320, ease.inOut);
+    }
     await waitForMessage();
     await wait(300);
     await lowerHand(); // and puts the weapon down
     await say(shrug());
     await wait(500);
     await creatureTurn();
+    await getHit();
     state.mode = 'main';
+  }
+
+  // ---- being hit -------------------------------------------------------------------------
+  // For now every turn ends with a hit, to try out the faces: the hit face the moment it lands,
+  // then back to the neutral face, or the low-health one once HP is low.
+  const LOW_HP = 30;
+  const HIT_DAMAGE = 15;
+  const restFace = () => (state.hp <= LOW_HP ? 'low' : 'neutral');
+  async function getHit() {
+    await wait(350);
+    state.face = 'hit';
+    shake(5);
+    state.hurt = 0.45;
+    const hp = Math.max(0, state.hp - HIT_DAMAGE);
+    tween(state, { hp }, 380, ease.out);
+    await say(`Something strikes you from the dark. -${HIT_DAMAGE} HP`);
+    await wait(500);
+    if (hp > 0) {
+      state.face = restFace();
+      return;
+    }
+    // down: the lights go, and you come to with your health back (for testing)
+    await tween(state, { dark: 1 }, 500, ease.in);
+    await wait(900);
+    state.hp = 100;
+    state.face = restFace();
+    await tween(state, { dark: 0 }, 700, ease.out);
+    await say('You wake up on the kitchen floor.');
+    await wait(300);
   }
 
   function waitForMessage() {
@@ -598,6 +636,7 @@
       await wait(400);
       await creatureTurn(true);
     }
+    await getHit();
     await wait(200);
     state.mode = 'main';
   }
@@ -801,6 +840,7 @@
     stepMessage(dt);
     state.shake = Math.max(0, state.shake - dt * 18);
     state.flash = Math.max(0, state.flash - dt * 2.2);
+    state.hurt = Math.max(0, state.hurt - dt * 1.6);
 
     // the lights, now and then, dip
     state.nextFlicker -= dt;
@@ -848,6 +888,10 @@
     ctx.globalAlpha = 1;
     if (state.flash > 0) {
       ctx.fillStyle = `rgba(255,176,112,${Math.min(0.5, state.flash).toFixed(2)})`;
+      ctx.fillRect(0, 0, W, H);
+    }
+    if (state.hurt > 0) {
+      ctx.fillStyle = `rgba(120,14,6,${Math.min(0.45, state.hurt).toFixed(2)})`;
       ctx.fillRect(0, 0, W, H);
     }
     requestAnimationFrame(frame);

@@ -4,7 +4,7 @@
     python3 horror/tools/make_images.py
 
 From horror/assets/source/ (the photos aren't in the repo: put them there first):
-  hallway.jpg               -> the background: the hallway at home, dimmed and warmed, in pixels
+  kitchen.jpg               -> the background: the kitchen at night, dimmed and warmed, in pixels
                                (the stage's own size, 320 x 400; the static is added live)
   hand_open.jpg, hand_fist.jpg
                             -> the hand, open and clenched, cut out with the sleeve
@@ -13,11 +13,9 @@ From horror/assets/source/ (the photos aren't in the repo: put them there first)
   item_knife.jpg, item_pen.jpg, item_sheep.jpg
                             -> each weapon on its own, for the FIGHT menu (the open hand is FIST's)
   portrait_*.png            -> the faces (from make_faces.py), as they are
-  creature_peek.png         -> the creature leaning out from behind a wall: turned round, it leans out
-                               from behind the open door, on the left
-  creature_stand.png        -> the creature standing, at three sizes, for as it comes down the hall
+  (the creature: none yet; see CREATURE)
 Everything cut out of a photo goes through the faces' warm filter and palette; the creature, through
-the hallway's own (it's in the hallway, lit by its light), with its edges dithered into it.
+the room's own (it's in the room, lit by its light), with its edges dithered into it.
 """
 import base64
 import io
@@ -35,8 +33,8 @@ SRC = os.path.join(HERE, '..', 'assets', 'source')
 OUT = os.path.join(HERE, '..', 'js', 'images.js')
 W, H = 320, 400  # the stage
 
-# The hallway: how much of the photo's own colour stays, how dark it gets, and its palette.
-BG_KEEP, BG_DIM, BG_GAMMA, BG_COLOURS = 0.45, 0.70, 1.35, 40
+# The room: how much of the photo's own colour stays, how dark it gets, and its palette.
+BG_KEEP, BG_DIM, BG_GAMMA, BG_COLOURS = 0.45, 1.0, 1.05, 40
 
 # Everything cut out of a photo: a rough outline around it (photo pixels at 750 x 1000) for
 # GrabCut to start from, outlines of parts that are surely in it (thin, or as dark as what's
@@ -96,8 +94,11 @@ def quantise(im, pal):
     return pal[d.argmin(-1)].round().clip(0, 255).astype(np.uint8)
 
 
-def hallway():
-    im = Image.open(os.path.join(SRC, 'hallway.jpg')).convert('RGB')
+ROOM = 'kitchen.jpg'
+
+
+def room():
+    im = Image.open(os.path.join(SRC, ROOM)).convert('RGB')
     h = round(im.height * W / im.width)
     a = np.asarray(im.resize((W, h), Image.LANCZOS)).astype(np.float32)
     top = (h - H) // 3                     # a little more off the floor than the ceiling
@@ -117,7 +118,7 @@ def hallway():
 
 
 def grade(a, light=1.0):
-    """The hallway's look (without its vignette), for something standing in it."""
+    """The room's look (without its vignette), for something standing in it."""
     f = a / 255
     toned = warm(a)
     toned = toned * (1 - BG_KEEP) + (f * 0.85 + toned * 0.15) * BG_KEEP
@@ -125,23 +126,15 @@ def grade(a, light=1.0):
 
 
 # ---- the creature ------------------------------------------------------------------------
-# From two frames of tape, in black and white. Not cut with a hard edge: it shows where it's darker
-# than the wall behind it (the wall found by closing up everything darker and thinner than
-# `wall`), so its edges and thin limbs fade into the hallway; plus outlines (photo pixels) of what
-# is surely it (the pale face, and the hunched mass that's as dark as the ceiling behind it), and
-# a rough outline of where it is at all.
-CREATURE = {
-    'peek': dict(file='creature_peek.png', crop=(760, 55, 1165, 868), wall=301, flip=True,
-                 out=[(810, 150), (870, 110), (1010, 75), (1165, 60), (1165, 900), (760, 900), (760, 880),
-                      (960, 620), (990, 390), (930, 370), (820, 310), (800, 230)],
-                 sure=[[(830, 170), (920, 148), (990, 205), (1012, 320), (985, 362), (900, 345), (833, 282)]]),
-    'stand': dict(file='creature_stand.png', crop=(700, 30, 1100, 885), wall=121, flip=False,
-                  out=[(730, 35), (850, 35), (970, 80), (1020, 220), (1060, 470), (1090, 580), (1090, 680),
-                       (1085, 885), (975, 885), (975, 828), (845, 828), (845, 885), (725, 885), (740, 680), (730, 540), (760, 320), (740, 170)],
-                  sure=[[(745, 50), (800, 40), (830, 80), (825, 130), (790, 145), (750, 120)]]),
-}
-# Each size it's drawn at (its height on the stage) and how lit it is there.
-CREATURE_SIZES = {'peek': [(170, 1.0)], 'stand': [(200, 1.0), (300, 1.08), (520, 1.15)]}
+# The creature, when there is one: cut from its pictures without a hard edge. It shows where it's
+# darker than the wall behind it (the wall found by closing up everything darker and thinner than
+# `wall`), so its edges and thin limbs fade into the room; plus outlines (picture pixels) of what
+# is surely it (`sure`), and a rough outline of where it is at all (`out`). E.g.
+#   'stand': dict(file='creature_stand.png', crop=(x0, y0, x1, y1), wall=121, flip=False,
+#                 out=[(x, y), ...], sure=[[(x, y), ...]]),
+CREATURE = {}
+# Each size it's drawn at (its height on the stage) and how lit it is there, e.g. 'stand': [(200, 1.0)].
+CREATURE_SIZES = {}
 TAPE_WHITE = 55                  # the tapes are dark: their brightest (the face, the eyes) is about this
 BAYER = np.float32([[0, 8, 2, 10], [12, 4, 14, 6], [3, 11, 1, 9], [15, 7, 13, 5]]) / 16 + 1 / 32
 
@@ -289,7 +282,7 @@ def make(name, pal):
 
 if __name__ == '__main__':
     pal = face_palette()
-    bg, bg_pal = hallway()
+    bg, bg_pal = room()
     images = {'bg': data_url(bg)}
     for name, sizes in CREATURE_SIZES.items():
         L, alpha = creature_matte(name)

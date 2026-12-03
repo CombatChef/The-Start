@@ -1,5 +1,5 @@
 // The fight's screen: one 320 x 400 canvas, drawn a pixel at a time and scaled up unsmoothed.
-// The hallway at home, with static on it; the hand in the bottom right; and the HUD along the
+// The kitchen at night, with static on it; the hand in the bottom right, in a fight; and the HUD along the
 // bottom: VITALS (the heartbeat), FIGHT / RUN / REASON, the face, and what's happening.
 (() => {
   'use strict';
@@ -101,7 +101,9 @@
     hold_sheep: { ax: 50, ay: 50, x: 200, y: 210 },
   };
   const rest = (sprite) => ({ x: HAND[sprite].x + HAND[sprite].ax, y: HAND[sprite].y + HAND[sprite].ay });
-  const hand = { sprite: 'fist', ...rest('fist'), rot: 0, scale: 1 };
+  // It's only there in a fight: it comes up when FIGHT is picked, and goes after the turn.
+  const HIDDEN = 180; // how far down it is when it's gone
+  const hand = { sprite: 'fist', ...rest('fist'), rot: 0, scale: 1, shown: false, lift: HIDDEN };
   function holdHand(sprite) { Object.assign(hand, { sprite, ...rest(sprite), rot: 0, scale: 1 }); }
 
   // ---- crisp text ------------------------------------------------------------------------
@@ -235,7 +237,7 @@
     return c;
   }
 
-  // The strip the HUD sits on: dithered out of the hallway, a riveted rail, then dark.
+  // The strip the HUD sits on: dithered out of the room, a riveted rail, then dark.
   function makeStrip() {
     const c = document.createElement('canvas');
     c.width = W;
@@ -428,21 +430,18 @@
   }
 
   // ---- the creature ---------------------------------------------------------------------
-  // Where it is, step by step down the hall: leaning out from behind the open door (cut off by
-  // the door's edge, so it's behind it), then standing in the hall, closer, then right there.
-  // `feet`: where its feet are (the middle of them); `top`: where its top left is; `aim`: where a
-  // lunge goes.
-  const STEPS = [
-    { pic: 'creature_peek', top: { x: 110, y: 74 }, door: 114, aim: { x: 140, y: 112 } },
-    { pic: 'creature_stand0', feet: { x: 184, y: 268 }, aim: { x: 175, y: 130 },
-      says: 'It steps out from behind the door.' },
-    { pic: 'creature_stand1', feet: { x: 176, y: 350 }, aim: { x: 170, y: 150 }, says: 'It\'s closer.' },
-    { pic: 'creature_stand2', top: { x: 44, y: 2 }, aim: { x: 160, y: 120 }, says: 'It\'s right in front of you.' },
-  ];
+  // None yet. When it's in, STEPS is where it is, step by step as it comes closer; each step:
+  //   { pic: 'creature_stand0', feet: { x, y }, aim: { x, y }, says: 'It's closer.' }
+  // `feet`: where its feet are (the middle of them), or `top`: where its top left is; `door`: an
+  // x it's cut off left of (it's behind something); `aim`: where a lunge goes; `says`: what the
+  // message box says when it gets there.
+  const STEPS = [];
+  const AIM = { x: 180, y: 190 }; // with nothing there: the back door
   const creature = { step: 0, out: 1, twitch: 0, hit: 0, nextHide: 6 };
   state.creature = creature;
 
   function stepCreature(dt) {
+    if (!STEPS.length) return;
     creature.hit = Math.max(0, creature.hit - dt);
     creature.twitch = Math.max(0, creature.twitch - dt);
     if (Math.random() < dt * 0.35) creature.twitch = 0.07;
@@ -474,6 +473,7 @@
 
   function drawCreature(dx, dy) {
     const st = STEPS[creature.step];
+    if (!st) return;
     const im = pics[st.pic];
     if (!im || !im.width) return;
     const jit = creature.hit > 0 ? Math.round((Math.random() * 2 - 1) * 2) : creature.twitch > 0 ? 1 : 0;
@@ -501,6 +501,7 @@
 
   // After your turn: the lights go out, and when they come back it's closer.
   async function creatureTurn(stay) {
+    if (!STEPS.length) return;
     if (stay || creature.step >= STEPS.length - 1) {
       if (!stay) await say('It\'s watching you.');
       return;
@@ -518,6 +519,7 @@
   function shake(px) { state.shake = Math.max(state.shake, px); }
   function flash(v) { state.flash = Math.max(state.flash, v); }
   const SHRUGS = ['It doesn\'t flinch.', 'It tilts its head at you.', 'It makes no sound at all.'];
+  const shrug = () => (STEPS.length ? SHRUGS[Math.floor(Math.random() * SHRUGS.length)] : 'Nothing is there. Yet.');
 
   async function useItem(i) {
     const item = ITEMS[i];
@@ -546,7 +548,7 @@
     }
     // the attack: a lunge at it
     const home = rest(hand.sprite);
-    const aim = STEPS[creature.step].aim;
+    const aim = STEPS.length ? STEPS[creature.step].aim : AIM;
     const k = hand.sprite === 'fist' ? 0.8 : 0.4;
     const far = { x: home.x + (aim.x - home.x) * k, y: home.y + (aim.y - home.y) * k, rot: -0.16, scale: hand.sprite === 'fist' ? 1.35 : 1.2 };
     await tween(hand, far, 150, ease.in);
@@ -557,8 +559,9 @@
     await wait(120);
     await tween(hand, { ...home, rot: 0, scale: 1 }, 320, ease.inOut);
     await waitForMessage();
-    await wait(450);
-    await say(SHRUGS[Math.floor(Math.random() * SHRUGS.length)]);
+    await wait(300);
+    await lowerHand(); // and puts the weapon down
+    await say(shrug());
     await wait(500);
     await creatureTurn();
     state.mode = 'main';
@@ -574,11 +577,13 @@
   async function act(i) {
     const what = ACTIONS[i];
     if (what === 'FIGHT') {
-      // the hand puts down whatever it's holding and opens, and the weapons are laid out
+      // the fist comes up, and opens, and the weapons are laid out
       state.mode = 'fight';
       state.held = null;
-      holdHand('open');
+      holdHand('fist');
+      Object.assign(hand, { shown: true, lift: HIDDEN });
       tween(state, { menuY: MENU.open }, 240, ease.out);
+      tween(hand, { lift: 0 }, 220, ease.out).then(() => { if (state.mode === 'fight') holdHand('open'); });
       return;
     }
     state.mode = 'busy';
@@ -589,7 +594,7 @@
       await creatureTurn();
     } else {
       // talking to it holds it where it is, for a turn
-      await say('You talk to it, slowly. It stops, and listens.');
+      await say(STEPS.length ? 'You talk to it, slowly. It stops, and listens.' : 'You call out into the dark. Nothing answers.');
       await wait(400);
       await creatureTurn(true);
     }
@@ -602,6 +607,16 @@
     state.mode = 'main';
     holdHand('fist');
     tween(state, { menuY: MENU.shut }, 200, ease.in);
+    lowerHand();
+  }
+
+  // the hand drops back down out of sight
+  async function lowerHand() {
+    await tween(hand, { lift: HIDDEN }, 220, ease.in);
+    if (state.mode !== 'fight') {
+      hand.shown = false;
+      state.held = null;
+    }
   }
 
   function tile(i) {
@@ -629,7 +644,7 @@
     else if (k === '1') state.face = 'neutral';
     else if (k === '2') state.face = 'hit';
     else if (k === '3') state.face = 'low';
-    else if (k === '4') creature.step = Math.min(STEPS.length - 1, creature.step + 1);
+    else if (k === '4') creature.step = Math.max(0, Math.min(STEPS.length - 1, creature.step + 1));
     else if (k === '5') creature.step = Math.max(0, creature.step - 1);
     else return;
     e.preventDefault();
@@ -680,12 +695,13 @@
   let now = 0;
 
   function drawHand(dx, dy) {
+    if (!hand.shown) return;
     const im = pics[hand.sprite.startsWith('hold') ? hand.sprite : 'hand_' + hand.sprite];
     if (!im || !im.width) return;
     const a = HAND[hand.sprite];
     const bob = state.mode === 'busy' ? 0 : Math.round(Math.sin(now * 1.7) * 1.5);
     ctx.save();
-    ctx.translate(Math.round(hand.x) + dx, Math.round(hand.y) + bob + dy);
+    ctx.translate(Math.round(hand.x) + dx, Math.round(hand.y + hand.lift) + bob + dy);
     ctx.rotate(hand.rot);
     ctx.scale(hand.scale, hand.scale);
     ctx.drawImage(im, -a.ax, -a.ay);
@@ -804,7 +820,7 @@
       ctx.fillStyle = `rgba(0,0,0,${state.flicker > 0.06 ? 0.45 : 0.25})`;
       ctx.fillRect(0, 0, W, RAIL);
     }
-    // static: heavier on the hallway, a touch on everything
+    // static: heavier on the room, a touch on everything
     ctx.globalAlpha = 0.07;
     ctx.drawImage(STATIC[Math.floor(now * 24) % STATIC.length], 0, 0);
     ctx.globalAlpha = 1;
@@ -851,7 +867,7 @@
     tabs = { vitals: makeTab('VITALS'), back: makeTab('BACK') };
     strip = makeStrip();
     makeStatic();
-    say('Something is watching from behind the door.');
+    say('The kitchen is dark. Something is breathing in it.');
     requestAnimationFrame(frame);
   }
   function wait0(ms) { return new Promise((ok) => setTimeout(ok, ms)); }

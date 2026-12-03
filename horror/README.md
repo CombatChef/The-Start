@@ -23,9 +23,10 @@ Everything is drawn on one 320 x 400 canvas and scaled up without smoothing, tex
     (`window.FIGHT_STATE.bpm` and `.hp` drive them, for when hits speed it up and low health
     slows it down.)
   - **FIGHT / RUN / REASON**. FIGHT opens the hand and lays the weapons out on that side, as
-    their photos: KNIFE, PEN, FIST (the open hand) and SHEEP PLUSH. Pick FIST and the hand
-    clenches. Pick a weapon and the hand reaches for it, takes it, and comes back holding it (the
-    photo of the hand holding it). Then it lunges, and goes, putting the weapon down.
+    their photos: KITCHEN KNIFE, PEN, FIST (the open hand) and SHEEPY. Pick FIST and the hand
+    clenches. Pick a weapon and the hand reaches for it; the moment it lands on the weapon's
+    square it becomes the photo of the hand holding it, taken from the menu, and comes back
+    with it. Then it lunges, and goes, putting the weapon down.
   - **The face**, bottom centre, in a small border.
   - **What's happening**, typed out on the right.
 

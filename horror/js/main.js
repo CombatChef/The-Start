@@ -47,17 +47,17 @@
   const FACE = { x: 137, y: PY, w: 46, h: PH };
   const MESSAGE = { x: 186, y: PY, w: 131, h: PH };
   // FIGHT's menu: the weapons laid out, as their photos, two by two
-  const TILE = { w: 60, h: 55 };
+  const TILE = { w: 60, h: 64 }; // the picture, then up to two lines of name
   const MENU = { x: 3, w: 131, h: 4 + TILE.h * 2 + 3 + 4, shut: PY + 4 };
   MENU.open = RAIL - 12 - MENU.h - 1; // clear of the strip's dither
   const ECG = { x: VITALS.x + 4, y: PY + 4, w: 66, h: 24 };
 
   const ACTIONS = ['FIGHT', 'RUN', 'REASON'];
   const ITEMS = [
-    { name: 'KNIFE', pic: 'item_knife', hold: 'hold_knife', took: 'You take the KNIFE.', hit: 'You slash at the dark.' },
+    { name: 'KITCHEN KNIFE', pic: 'item_knife', hold: 'hold_knife', took: 'You take the KITCHEN KNIFE.', hit: 'You slash at the dark.' },
     { name: 'PEN', pic: 'item_pen', hold: 'hold_pen', took: 'You take the PEN.', hit: 'You stab with the PEN.' },
     { name: 'FIST', pic: 'item_fist', hold: null, took: 'You make a fist.', hit: 'You swing your FIST.' },
-    { name: 'SHEEP PLUSH', pic: 'item_sheep', hold: 'hold_sheep', took: 'You pick up the SHEEP PLUSH.', hit: 'You hold the SHEEP PLUSH up to the dark.' },
+    { name: 'SHEEPY', pic: 'item_sheep', hold: 'hold_sheep', took: 'You pick up SHEEPY.', hit: 'You hold SHEEPY up to the dark.' },
   ];
 
   // ---- state -----------------------------------------------------------------------------
@@ -534,15 +534,15 @@
       await wait(250);
     } else {
       // it reaches for the weapon, takes it, and comes back holding it
+      // the moment the open hand lands on it, the picture is in its grip: taken from the menu
       const t = tile(i);
       await tween(hand, { x: t.x + t.w / 2 + 6, y: t.y + 14, rot: -0.35 }, 340, ease.out);
-      await wait(100);
       state.held = i; // gone from the menu
+      Object.assign(hand, { sprite: item.hold, x: t.x + t.w / 2, y: t.y + t.h / 2, rot: -0.2 });
       shake(1);
-      await wait(130);
+      await wait(180);
       tween(state, { menuY: MENU.shut }, 260, ease.in);
-      await tween(hand, { ...rest('open'), rot: 0 }, 260, ease.inOut);
-      holdHand(item.hold);
+      await tween(hand, { ...rest(item.hold), rot: 0 }, 300, ease.inOut);
       await say(item.took);
       await wait(250);
     }
@@ -730,8 +730,10 @@
       if (pic && pic.width && state.held !== i) {
         ctx.drawImage(pic, Math.round(t.x + (t.w - pic.width) / 2), Math.round(t.y + 3 + (42 - pic.height) / 2));
       }
-      const label = textWidth(item.name) <= t.w - 4 ? item.name : item.name.split(' ')[0];
-      text(label, t.x + Math.round((t.w - textWidth(label)) / 2), t.y + t.h - 10, on ? C.hi : C.dim);
+      // the name, on two lines if it won't fit on one, centred under the picture
+      const lines = textWidth(item.name) <= t.w - 4 ? [item.name] : wrap(item.name, t.w - 4);
+      const top = t.y + 46 + Math.round((t.h - 47 - lines.length * 9) / 2);
+      lines.forEach((line, n) => text(line, t.x + Math.round((t.w - textWidth(line)) / 2), top + n * 9, on ? C.hi : C.dim));
     });
   }
 
